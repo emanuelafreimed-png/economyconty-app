@@ -14,14 +14,19 @@ def render_extrato(user_id, nome_usuario="", manu_face_b64=""):
         return database.excluir_lancamento_protocolo(user_id, protocolo)
     def excluir_lancamentos_multiplos(lista_ids):
         return database.excluir_lancamentos_multiplos(user_id, lista_ids)
-    def atualizar_categoria_lancamento(id_lancamento, nova_categoria, nova_subcategoria=None):
-        return database.atualizar_categoria_lancamento(user_id, id_lancamento, nova_categoria, nova_subcategoria=nova_subcategoria)
+    def atualizar_categoria_lancamento(id_lancamento, nova_categoria, nova_subcategoria=None, novo_tipo=None):
+        return database.atualizar_categoria_lancamento(user_id, id_lancamento, nova_categoria, nova_subcategoria=nova_subcategoria, novo_tipo=novo_tipo)
     def atualizar_categorias_lote(lista_alteracoes):
         return database.atualizar_categorias_lote(user_id, lista_alteracoes)
+    def converter_lote_natureza(protocolo, destino="Entradas"):
+        return database.converter_lote_natureza(user_id, protocolo, destino=destino)
     def atualizar_status_lote(lista_ids, novo_status="Pago"):
         return database.atualizar_status_lote(user_id, lista_ids, novo_status=novo_status)
     TODAS_SUBCATEGORIAS = database.TODAS_SUBCATEGORIAS
+    SUBCATEGORIAS_DESPESAS = database.SUBCATEGORIAS_DESPESAS
+    SUBCATEGORIAS_RECEITAS = database.SUBCATEGORIAS_RECEITAS
     MAPA_SUBCATEGORIA_503020 = database.MAPA_SUBCATEGORIA_503020
+    inferir_subcategoria_icone = database.inferir_subcategoria_icone
 
     st.markdown("""
     <div style="margin-bottom: 1.5rem; padding-bottom: 0.8rem; border-bottom: 1px solid rgba(212, 175, 55, 0.2);">
@@ -129,18 +134,43 @@ def render_extrato(user_id, nome_usuario="", manu_face_b64=""):
                 else:
                     dt_inicio, dt_fim = primeiro_dia_mes, hoje
                     
-        f_sub1, f_sub2, f_sub3, f_sub4 = st.columns([0.9, 1.0, 1.3, 1.4], vertical_alignment="bottom")
+        f_sub1, f_sub2, f_sub3, f_sub_bco, f_sub4 = st.columns([0.85, 0.95, 1.25, 1.05, 1.25], vertical_alignment="bottom")
         with f_sub1:
             filtro_status = st.selectbox("Status:", ["Todos", "Pago", "Pendente"], index=0, key="filtro_extrato_status")
         with f_sub2:
             filtro_tipo = st.selectbox("Tipo:", ["Todos", "Despesa", "Receita", "Outras Receitas", "Resgate de Investimento"], index=0, key="filtro_extrato_tipo")
         with f_sub3:
             opcoes_filtro_sub = ["Todas as Categorias"] + sorted(list(df['subcategoria'].dropna().unique())) if 'subcategoria' in df.columns else ["Todas as Categorias"]
+            if st.session_state.get("filtro_extrato_subcat") not in opcoes_filtro_sub:
+                st.session_state["filtro_extrato_subcat"] = "Todas as Categorias"
             filtro_subcat = st.selectbox("🏷️ Categoria (Ícone):", opcoes_filtro_sub, index=0, key="filtro_extrato_subcat")
+        with f_sub_bco:
+            opcoes_filtro_banco = ["Todos"] + sorted(list(df['banco'].dropna().astype(str).unique())) if 'banco' in df.columns else ["Todos"]
+            if st.session_state.get("filtro_extrato_banco") not in opcoes_filtro_banco:
+                st.session_state["filtro_extrato_banco"] = "Todos"
+            filtro_banco = st.selectbox("🏦 Conta / Cartão:", opcoes_filtro_banco, index=0, key="filtro_extrato_banco")
         with f_sub4:
             filtro_busca = st.text_input("🔍 Busca por texto:", placeholder="Descrição, categoria ou banco...", key="filtro_extrato_busca")
             
         st.markdown("</div>", unsafe_allow_html=True)
+
+        if st.session_state.get("atalho_grafico_ativo"):
+            rot_at = st.session_state.get("atalho_grafico_ativo")
+            col_b_at1, col_b_at2, col_b_at3 = st.columns([2.6, 1.1, 1.1], vertical_alignment="center")
+            with col_b_at1:
+                st.info(f"🎯 **Filtro aplicado a partir do Gráfico do Painel Principal:** `{rot_at}` — Edite qualquer lançamento na tabela abaixo e clique em **Salvar Alterações**.")
+            with col_b_at2:
+                if st.button("🔄 Limpar Filtro do Gráfico", use_container_width=True, key="btn_limpar_atalho_graf_com"):
+                    st.session_state.pop("atalho_grafico_ativo", None)
+                    st.session_state["filtro_extrato_subcat"] = "Todas as Categorias"
+                    st.session_state["filtro_extrato_banco"] = "Todos"
+                    st.session_state["filtro_extrato_busca"] = ""
+                    st.rerun()
+            with col_b_at3:
+                if st.button("⬅️ Voltar ao Painel Principal", type="primary", use_container_width=True, key="btn_voltar_painel_graf_com"):
+                    st.session_state.pop("atalho_grafico_ativo", None)
+                    st.session_state["nav_redirect_menu"] = "🏠 Painel Principal"
+                    st.rerun()
         
         # Aplicar filtros
         col_data_alvo = 'data_pagamento_dt' if campo_base == "Data do Pagamento" else 'data_vencimento_dt'
@@ -157,6 +187,9 @@ def render_extrato(user_id, nome_usuario="", manu_face_b64=""):
 
         if filtro_subcat != "Todas as Categorias" and 'subcategoria' in df_filtrado.columns:
             df_filtrado = df_filtrado[df_filtrado['subcategoria'] == filtro_subcat]
+
+        if filtro_banco != "Todos" and 'banco' in df_filtrado.columns:
+            df_filtrado = df_filtrado[df_filtrado['banco'] == filtro_banco]
             
         if filtro_busca:
             termo = filtro_busca.lower()
@@ -271,12 +304,20 @@ def render_extrato(user_id, nome_usuario="", manu_face_b64=""):
                     "Necessidade (50%)",
                     "Desejo (30%)",
                     "Investimento (20%)",
-                    "Renda (Não se aplica)"
+                    "Renda (Não se aplica)",
+                    getattr(database, "CATEGORIA_SEM_CLASSIFICACAO", "Sem Classificação (Fatura Cartão)")
                 ]
+                opcoes_tipos_ed = ["Despesa", "Receita", "Outras Receitas", "Resgate de Investimento", "Informativo"]
 
                 col_config = {
                     "id": st.column_config.NumberColumn("ID", disabled=True, width="small"),
-                    "Tipo": st.column_config.TextColumn("Tipo", disabled=True, width="small"),
+                    "Tipo": st.column_config.SelectboxColumn(
+                        "Tipo ✏️",
+                        help="Altere entre Despesa, Receita, Outras Receitas ou Resgate",
+                        options=opcoes_tipos_ed,
+                        required=True,
+                        width="small"
+                    ),
                     "Descrição": st.column_config.TextColumn("Descrição", disabled=True, width="medium"),
                     "Valor": st.column_config.TextColumn("Valor", disabled=True, width="small"),
                     "Data da Compra": st.column_config.TextColumn("Data da Compra", disabled=True, width="small"),
@@ -307,17 +348,27 @@ def render_extrato(user_id, nome_usuario="", manu_face_b64=""):
                     "dedutivel": st.column_config.NumberColumn("dedutivel", disabled=True, width="small"),
                 }
 
+                import hashlib
+                assinatura_filtro = hashlib.md5(
+                    f"{campo_base}_{preset_opcao}_{dt_inicio}_{dt_fim}_{filtro_status}_{filtro_tipo}_{filtro_subcat}_{filtro_busca}_{len(df_editor)}_{st.session_state.get('ver_ed_ext', 0)}".encode("utf-8")
+                ).hexdigest()[:10]
+
                 df_editado = st.data_editor(
                     df_editor,
                     column_config=col_config,
-                    disabled=[c for c in df_editor.columns if c not in ["Categoria", "Subcategoria", "Status"]],
+                    disabled=[c for c in df_editor.columns if c not in ["Tipo", "Categoria", "Subcategoria", "Status"]],
                     hide_index=True,
                     width='stretch',
-                    key="editor_extrato_categorias"
+                    key=f"editor_extrato_{assinatura_filtro}"
                 )
 
                 # Detecta alterações
-                diff_mask = (df_editado['Categoria'] != df_editor['Categoria']) | (df_editado['Subcategoria'] != df_editor['Subcategoria']) | (df_editado['Status'] != df_editor['Status'])
+                diff_mask = (
+                    (df_editado['Tipo'] != df_editor['Tipo']) |
+                    (df_editado['Categoria'] != df_editor['Categoria']) |
+                    (df_editado['Subcategoria'] != df_editor['Subcategoria']) |
+                    (df_editado['Status'] != df_editor['Status'])
+                )
                 alteracoes_pendentes = df_editado[diff_mask]
                 qtd_alt = len(alteracoes_pendentes)
 
@@ -327,17 +378,22 @@ def render_extrato(user_id, nome_usuario="", manu_face_b64=""):
                         if st.button(f"💾 Salvar Alterações ({qtd_alt} item{'s' if qtd_alt > 1 else ''})", type="primary", use_container_width=True):
                             lista_upd = []
                             for idx_r, r in alteracoes_pendentes.iterrows():
-                                cat_orig = df_editor.loc[idx_r, 'Categoria']
-                                sub_orig = df_editor.loc[idx_r, 'Subcategoria']
-                                status_orig = df_editor.loc[idx_r, 'Status']
-                                nova_sub = r['Subcategoria']
-                                nova_cat = r['Categoria']
-                                if nova_sub != sub_orig and nova_cat == cat_orig:
-                                    nova_cat = MAPA_SUBCATEGORIA_503020.get(nova_sub, nova_cat)
-                                lista_upd.append((nova_cat, nova_sub, int(r['id'])))
-                                if r['Status'] != status_orig:
-                                    atualizar_status_lote([int(r['id'])], r['Status'])
+                                tipo_novo = r['Tipo']
+                                sub_nova = r['Subcategoria']
+                                cat_nova = r['Categoria']
+                                status_novo = r['Status']
+                                if tipo_novo != df_editor.loc[idx_r, 'Tipo']:
+                                    if sub_nova == df_editor.loc[idx_r, 'Subcategoria']:
+                                        sub_nova = inferir_subcategoria_icone(r['Descrição'], tipo_novo, cat_nova)
+                                    if cat_nova == df_editor.loc[idx_r, 'Categoria']:
+                                        cat_nova = "Renda (Não se aplica)" if tipo_novo in ("Receita", "Outras Receitas") else MAPA_SUBCATEGORIA_503020.get(sub_nova, cat_nova)
+                                elif sub_nova != df_editor.loc[idx_r, 'Subcategoria'] and cat_nova == df_editor.loc[idx_r, 'Categoria']:
+                                    cat_nova = MAPA_SUBCATEGORIA_503020.get(sub_nova, cat_nova)
+                                    if sub_nova in SUBCATEGORIAS_RECEITAS and tipo_novo == "Despesa":
+                                        tipo_novo = "Receita" if sub_nova in ("💼 Salário & Proventos", "🏛️ Benefício / INSS") else "Outras Receitas"
+                                lista_upd.append((tipo_novo, cat_nova, sub_nova, status_novo, int(r['id'])))
                             atualizar_categorias_lote(lista_upd)
+                            st.session_state["ver_ed_ext"] = st.session_state.get("ver_ed_ext", 0) + 1
                             st.success(f"🎉 {len(lista_upd)} lançamento(s) atualizado(s) com sucesso!")
                             st.rerun()
                     else:
@@ -347,25 +403,29 @@ def render_extrato(user_id, nome_usuario="", manu_face_b64=""):
                     if qtd_alt > 0:
                         st.info(f"⚠️ Há **{qtd_alt}** lançamento(s) alterado(s) na tabela. Clique no botão ao lado para salvar.")
                     else:
-                        st.caption("Altere **Categoria (Ícone)**, **Regra 50/30/20** ou **Status** diretamente na tabela acima e clique em salvar.")
+                        st.caption("Altere **Tipo (Despesa/Receita)**, **Categoria (Ícone)**, **Regra 50/30/20** ou **Status** diretamente na tabela acima e clique em salvar.")
 
-            # Formulário rápido de reclassificação individual
-            with st.expander("⚡ Reclassificar Lançamento por Formulário Rápido"):
-                c_rec1, c_rec2, c_rec3, c_rec4 = st.columns([2.2, 1.4, 1.3, 1.0], vertical_alignment="bottom")
+            # Formulário rápido de reclassificação individual e por lote
+            with st.expander("⚡ Reclassificar Lançamento ou Converter Lote Inteiro (Despesa ↔ Receita)"):
+                st.markdown("##### 🔹 1. Reclassificar um Item Específico")
+                c_rec1, c_rec_tp, c_rec2, c_rec3, c_rec4 = st.columns([2.0, 1.0, 1.3, 1.2, 0.9], vertical_alignment="bottom")
                 with c_rec1:
                     opcoes_itens_rec = {
-                        f"ID {r['id']} | {r['descricao']} (R$ {float(r['valor']):,.2f}) — {r.get('subcategoria', '📋 Outros')}": r['id']
+                        f"ID {r['id']} | {r['descricao']} (R$ {float(r['valor']):,.2f}) — [{r['tipo']}] {r.get('subcategoria', '📋 Outros')}": r['id']
                         for _, r in df_filtrado.iterrows()
                     }
                     item_rec_sel = st.selectbox("Selecione o Lançamento:", list(opcoes_itens_rec.keys()), key="sel_item_rec_form")
+                with c_rec_tp:
+                    novo_tipo_form = st.selectbox("Novo Tipo:", ["Despesa", "Receita", "Outras Receitas", "Resgate de Investimento"], key="novo_tipo_form_sel")
                 with c_rec2:
+                    opcoes_sub_f = SUBCATEGORIAS_DESPESAS if novo_tipo_form == "Despesa" else SUBCATEGORIAS_RECEITAS
                     nova_sub_form = st.selectbox(
                         "Nova Categoria (Ícone):",
-                        TODAS_SUBCATEGORIAS,
+                        opcoes_sub_f,
                         key="nova_sub_form_sel"
                     )
                 with c_rec3:
-                    cat_sug_f = MAPA_SUBCATEGORIA_503020.get(nova_sub_form, "Desejo (30%)")
+                    cat_sug_f = "Renda (Não se aplica)" if novo_tipo_form in ("Receita", "Outras Receitas") else MAPA_SUBCATEGORIA_503020.get(nova_sub_form, "Desejo (30%)")
                     op_50 = ["Necessidade (50%)", "Desejo (30%)", "Investimento (20%)", "Renda (Não se aplica)"]
                     nova_cat_form = st.selectbox(
                         "Regra 50/30/20:",
@@ -376,9 +436,39 @@ def render_extrato(user_id, nome_usuario="", manu_face_b64=""):
                 with c_rec4:
                     if st.button("Aplicar", type="secondary", use_container_width=True, key="btn_aplica_nova_cat_form"):
                         id_rec_alvo = opcoes_itens_rec[item_rec_sel]
-                        atualizar_categoria_lancamento(id_rec_alvo, nova_cat_form, nova_sub_form)
-                        st.success("Categoria atualizada com sucesso!")
+                        atualizar_categoria_lancamento(id_rec_alvo, nova_cat_form, nova_sub_form, novo_tipo=novo_tipo_form)
+                        st.session_state["ver_ed_ext"] = st.session_state.get("ver_ed_ext", 0) + 1
+                        st.success("Lançamento reclassificado com sucesso!")
                         st.rerun()
+
+                st.markdown("---")
+                st.markdown("##### 🔹 2. Converter um Lote Inteiro Importado (Ex: Mudar Lote CSV de Despesa para Receita/Entradas)")
+                df_prot_conv = df.dropna(subset=['protocolo']).copy()
+                df_prot_conv = df_prot_conv[df_prot_conv['protocolo'] != '']
+                if not df_prot_conv.empty:
+                    res_prot = df_prot_conv.groupby('protocolo').agg(
+                        qtd=('id', 'count'),
+                        total=('valor', 'sum'),
+                        tipo_atual=('tipo', 'first'),
+                        ex=('descricao', 'first')
+                    ).reset_index().sort_values('protocolo', ascending=False)
+                    opcoes_prot_conv = {
+                        f"Lote {r['protocolo']} ({r['qtd']} itens | R$ {float(r['total']):,.2f} | Atual: {r['tipo_atual']} | Ex: {r['ex']})": r['protocolo']
+                        for _, r in res_prot.iterrows()
+                    }
+                    cp1, cp2, cp3 = st.columns([2.4, 1.3, 1.1], vertical_alignment="bottom")
+                    with cp1:
+                        lote_conv_sel = st.selectbox("Escolha o Lote Importado:", list(opcoes_prot_conv.keys()), key="sel_lote_conv_nat")
+                    with cp2:
+                        dest_conv_sel = st.selectbox("Converter todo o lote para:", ["Entradas (Receita / Outras Receitas)", "Saídas (Despesa)"], key="sel_dest_conv_nat")
+                    with cp3:
+                        if st.button("🔄 Converter Lote", type="primary", use_container_width=True, key="btn_exec_conv_lote"):
+                            prot_escolhido = opcoes_prot_conv[lote_conv_sel]
+                            modo_dest = "Entradas" if "Entradas" in dest_conv_sel else "Despesas"
+                            qtd_c = converter_lote_natureza(prot_escolhido, destino=modo_dest)
+                            st.session_state["ver_ed_ext"] = st.session_state.get("ver_ed_ext", 0) + 1
+                            st.success(f"🎉 {qtd_c} itens do lote {prot_escolhido} foram convertidos para {modo_dest}!")
+                            st.rerun()
 
             # Botão de exportação para CSV
             csv_dados = df_colorida.to_csv(index=False).encode('utf-8-sig')

@@ -20,7 +20,25 @@ def render_painel_principal(user_id, nome_usuario="", manu_face_b64=""):
         return database.listar_metas_categorias(user_id)
     def salvar_meta_categoria(subcategoria, limite_mensal):
         return database.salvar_meta_categoria(user_id, subcategoria, limite_mensal)
+    def atualizar_categorias_lote(lista_alteracoes):
+        return database.atualizar_categorias_lote(user_id, lista_alteracoes)
     SUBCATEGORIAS_DESPESAS = database.SUBCATEGORIAS_DESPESAS
+    TODAS_SUBCATEGORIAS = database.TODAS_SUBCATEGORIAS
+    CATEGORIA_SEM_CLASSIFICACAO = getattr(database, "CATEGORIA_SEM_CLASSIFICACAO", "Sem Classificação (Fatura Cartão)")
+
+    def ir_para_extrato_filtrado_com(dt_ini, dt_fim, subcategoria="Todas as Categorias", banco="Todos", busca="", rotulo_origem=""):
+        st.session_state["filtro_extrato_base"] = "Data do Pagamento"
+        st.session_state["filtro_extrato_preset"] = "Personalizado (Calendário)"
+        st.session_state["filtro_extrato_custom_range"] = (dt_ini, dt_fim)
+        st.session_state["filtro_extrato_status"] = "Todos"
+        st.session_state["filtro_extrato_tipo"] = "Despesa"
+        st.session_state["filtro_extrato_subcat"] = subcategoria
+        st.session_state["filtro_extrato_banco"] = banco
+        st.session_state["filtro_extrato_busca"] = busca
+        st.session_state["modo_tabela_extrato"] = "✏️ Tabela Editável (Reclassificar Categorias)"
+        st.session_state["atalho_grafico_ativo"] = rotulo_origem
+        st.session_state["nav_redirect_menu"] = "📊 Extrato e Alertas"
+        st.rerun()
 
     st.markdown(f"""
     <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 1.2rem; padding-bottom: 0.8rem; border-bottom: 1px solid rgba(194, 163, 92, 0.25);">
@@ -56,7 +74,65 @@ def render_painel_principal(user_id, nome_usuario="", manu_face_b64=""):
     
     df = listar_lancamentos()
     if df.empty:
-        st.info("Seu banco de dados está vazio. Insira alguns lançamentos para ver o Dashboard!")
+        ano_boas_vindas = pd.Timestamp.now().year
+        si_atual_bv = float(obter_saldo_inicial("Itaú", ano_boas_vindas))
+        si_bv_fmt = f"R$ {si_atual_bv:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        st.markdown(f"""
+        <div style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(14, 54, 70, 0.85) 100%); border: 1px solid rgba(194, 163, 92, 0.35); border-left: 5px solid #D4AF37; border-radius: 14px; padding: 18px 22px; margin-bottom: 18px;">
+            <div style="font-size: 1.15rem; font-weight: 800; color: #FFFFFF;">
+                🚀 Bem-vindo(a) ao EconomyContY! Sua conta está pronta para começar
+            </div>
+            <div style="font-size: 0.88rem; color: #CBD5E1; margin-top: 4px;">
+                Siga os <b>3 passos rápidos abaixo</b> para inaugurar seu painel financeiro e visualizar todos os gráficos da <b>Regra 50/30/20</b> em tempo real:
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        bv_c1, bv_c2, bv_c3 = st.columns(3, gap="medium")
+        with bv_c1:
+            st.markdown(f"""
+            <div class="kpi-card" style="min-height: 150px;">
+                <div class="kpi-label">1️⃣ PASSO 1 • SALDO EM CONTA</div>
+                <div style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin-top: 4px;">Definir Saldo Inicial</div>
+                <div style="font-size: 0.80rem; color: #CBD5E1; margin-top: 6px;">
+                    Informe quanto você tinha em conta em 01/01/{ano_boas_vindas}. Atual: <b style="color:#FFDE7A;">{si_bv_fmt}</b>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+            with st.popover(f"🏦 Informar Saldo Inicial ({ano_boas_vindas})", use_container_width=True):
+                novo_si_bv = st.number_input("Saldo em 01/01 (R$):", value=si_atual_bv, step=100.0, format="%.2f", key="bv_si_input")
+                if st.button("💾 Salvar Saldo Inicial", type="primary", use_container_width=True, key="btn_bv_save_si"):
+                    salvar_saldo_inicial("Itaú", ano_boas_vindas, novo_si_bv)
+                    st.toast("✅ Saldo inicial atualizado!")
+                    st.rerun()
+
+        with bv_c2:
+            st.markdown("""
+            <div class="kpi-card" style="min-height: 150px;">
+                <div class="kpi-label">2️⃣ PASSO 2 • AS 3 CAIXINHAS</div>
+                <div style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin-top: 4px;">Lançar Receitas & Despesas</div>
+                <div style="font-size: 0.80rem; color: #CBD5E1; margin-top: 6px;">
+                    Use os ícones das <b>3 Caixinhas (50% • 30% • 20%)</b>, importe seu extrato CSV ou leia um cupom com IA.
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+            if st.button("✍️ Ir para Lançamentos & 3 Caixinhas", type="primary", use_container_width=True, key="btn_bv_ir_lanc"):
+                st.session_state["nav_redirect_menu"] = "✍️ Lançamentos"
+                st.rerun()
+
+        with bv_c3:
+            st.markdown("""
+            <div class="kpi-card" style="min-height: 150px;">
+                <div class="kpi-label">3️⃣ PASSO 3 • LEMBRETES & FATURAS</div>
+                <div style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin-top: 4px;">Anotar Contas do Mês</div>
+                <div style="font-size: 0.80rem; color: #CBD5E1; margin-top: 6px;">
+                    Anote o dia de vencimento das suas contas no <b>Bloco de Lembretes</b> para nunca esquecer nenhum pagamento.
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+            if st.button("📝 Abrir Bloco de Lembretes", use_container_width=True, key="btn_bv_ir_lemb"):
+                st.session_state["nav_redirect_menu"] = "📝 Lembretes & Anotações"
+                st.rerun()
     else:
         df['valor'] = pd.to_numeric(df['valor'], errors='coerce').fillna(0.0)
         df['data_vencimento'] = pd.to_datetime(df['data_vencimento'])
@@ -96,18 +172,22 @@ def render_painel_principal(user_id, nome_usuario="", manu_face_b64=""):
             
             # Transporta o resultado dos meses anteriores do ano
             df_anteriores = df[(df['data_pagamento'].dt.year == ano_selecionado) & (df['data_pagamento'].dt.month < mes_selecionado)]
-            rec_ant = df_anteriores[df_anteriores['tipo'].isin(['Receita', 'Outras Receitas', 'Resgate de Investimento'])]['valor'].sum()
-            desp_ant = df_anteriores[df_anteriores['tipo'] == 'Despesa']['valor'].sum()
+            rec_ant = df_anteriores[df_anteriores['tipo'].isin(['Receita', 'Outras Receitas', 'Resgate de Investimento']) & (~df_anteriores['banco'].astype(str).str.contains('Cartão', case=False, na=False))]['valor'].sum()
+            estornos_ant = df_anteriores[(df_anteriores['tipo'] == 'Receita') & (df_anteriores['banco'].astype(str).str.contains('Cartão', case=False, na=False))]['valor'].sum()
+            desp_ant = df_anteriores[(df_anteriores['tipo'] == 'Despesa') & (df_anteriores['categoria_503020'] != CATEGORIA_SEM_CLASSIFICACAO)]['valor'].sum() - estornos_ant
             saldo_acum_anterior = rec_ant - desp_ant
             saldo_inicial_periodo = saldo_inicial_ano + saldo_acum_anterior
         
         # --- MÉTRICAS ---
-        receitas = df_mes[df_mes['tipo'] == 'Receita']['valor'].sum()
-        outras_receitas = df_mes[df_mes['tipo'] == 'Outras Receitas']['valor'].sum()
-        resgates = df_mes[df_mes['tipo'] == 'Resgate de Investimento']['valor'].sum()
+        df_mes_sem_cartao_rec = df_mes[~df_mes['banco'].astype(str).str.contains('Cartão', case=False, na=False)]
+        estornos_mes_cartao = df_mes[(df_mes['tipo'] == 'Receita') & (df_mes['banco'].astype(str).str.contains('Cartão', case=False, na=False))]['valor'].sum()
+        receitas = df_mes_sem_cartao_rec[df_mes_sem_cartao_rec['tipo'] == 'Receita']['valor'].sum()
+        outras_receitas = df_mes_sem_cartao_rec[df_mes_sem_cartao_rec['tipo'] == 'Outras Receitas']['valor'].sum()
+        resgates = df_mes_sem_cartao_rec[df_mes_sem_cartao_rec['tipo'] == 'Resgate de Investimento']['valor'].sum()
         total_entradas = receitas + outras_receitas + resgates
         
-        despesas = df_mes[df_mes['tipo'] == 'Despesa']['valor'].sum()
+        df_mes_desp_classificadas = df_mes[(df_mes['tipo'] == 'Despesa') & (df_mes['categoria_503020'] != CATEGORIA_SEM_CLASSIFICACAO)]
+        despesas = df_mes_desp_classificadas['valor'].sum() - estornos_mes_cartao
         saldo = total_entradas - despesas
         disponibilidade_final = saldo_inicial_periodo + saldo
         
@@ -165,7 +245,7 @@ def render_painel_principal(user_id, nome_usuario="", manu_face_b64=""):
         
         taxa_poupanca_real = ((saldo / total_entradas) * 100.0) if total_entradas > 0 else 0.0
         
-        df_desp_periodo = df_mes[df_mes['tipo'] == 'Despesa'].copy()
+        df_desp_periodo = df_mes[(df_mes['tipo'] == 'Despesa') & (df_mes['categoria_503020'] != CATEGORIA_SEM_CLASSIFICACAO)].copy()
         if not df_desp_periodo.empty and 'subcategoria' in df_desp_periodo.columns:
             ranking_sub = df_desp_periodo.groupby('subcategoria')['valor'].sum().sort_values(ascending=False)
             top_sub_nome = ranking_sub.index[0]
@@ -258,7 +338,7 @@ def render_painel_principal(user_id, nome_usuario="", manu_face_b64=""):
         st.write("A regra sugere que você destine no máximo **50%** para Necessidades, **30%** para Desejos, e invista ou construa patrimônio com no mínimo **20%**.")
         
         if despesas > 0:
-            df_despesas = df_mes[df_mes['tipo'] == 'Despesa']
+            df_despesas = df_mes[(df_mes['tipo'] == 'Despesa') & (df_mes['categoria_503020'] != CATEGORIA_SEM_CLASSIFICACAO)]
             
             nec = df_despesas[df_despesas['categoria_503020'] == 'Necessidade (50%)']['valor'].sum()
             desejo = df_despesas[df_despesas['categoria_503020'] == 'Desejo (30%)']['valor'].sum()
@@ -326,16 +406,29 @@ def render_painel_principal(user_id, nome_usuario="", manu_face_b64=""):
             st.info("Cadastre alguma Despesa no período selecionado para ver o termômetro do 50/30/20!")
             
         st.markdown("---")
-        # --- GRÁFICOS ---
-        
+        # --- GRÁFICOS INTERATIVOS COM ATALHO PARA EXTRATO E ALERTAS ---
+        if mes_selecionado == "Acumulado do Ano":
+            dt_ini_graf = date(int(ano_selecionado), 1, 1)
+            dt_fim_graf = date(int(ano_selecionado), 12, 31)
+        else:
+            dt_ini_graf = date(int(ano_selecionado), int(mes_selecionado), 1)
+            dt_fim_graf = (pd.Timestamp(int(ano_selecionado), int(mes_selecionado), 1) + pd.offsets.MonthEnd(1)).date()
+
+        st.caption("💡 **Dica Interativa:** Clique em qualquer barra dos gráficos abaixo para ver e editar os lançamentos daquela categoria ou banco, ou use o botão **📊 Abrir em Extrato e Alertas**.")
+
         c_graf1, c_graf2 = st.columns(2)
-        
+        subcat_clicada_graf = None
+        cat503020_clicada_graf = None
+        banco_clicado_graf = None
+        df_desp_class = df_mes[(df_mes['tipo'] == 'Despesa') & (df_mes['categoria_503020'] != CATEGORIA_SEM_CLASSIFICACAO)].copy()
+
         with c_graf1:
             st.write("#### 💸 Despesas por Categoria")
-            if despesas > 0:
+            if despesas > 0 and not df_desp_class.empty:
                 tab_g_icone, tab_g_503020 = st.tabs(["🏷️ Por Categoria (Ícones)", "🎯 Regra 50/30/20"])
                 with tab_g_icone:
-                    df_desp_sub = df_mes[df_mes['tipo'] == 'Despesa'].groupby('subcategoria', as_index=False)['valor'].sum().sort_values('valor', ascending=True)
+                    df_desp_sub = df_desp_class.groupby('subcategoria', as_index=False)['valor'].sum().sort_values('valor', ascending=True)
+                    max_val_sub = float(df_desp_sub['valor'].max()) if not df_desp_sub.empty else 1.0
                     fig_sub = px.bar(
                         df_desp_sub,
                         x='valor',
@@ -343,37 +436,70 @@ def render_painel_principal(user_id, nome_usuario="", manu_face_b64=""):
                         orientation='h',
                         text_auto='.2s',
                         color='valor',
-                        color_continuous_scale=['#4E89AE', '#C2A35C', '#D97736']
+                        color_continuous_scale=['#4E89AE', '#C2A35C', '#D97736'],
+                        custom_data=['subcategoria']
                     )
                     fig_sub.update_traces(
                         texttemplate='R$ %{x:,.2f}',
                         textposition='outside',
+                        cliponaxis=False,
                         marker=dict(line=dict(color='rgba(255,255,255,0.12)', width=1))
                     )
                     fig_sub.update_layout(
                         paper_bgcolor='rgba(0,0,0,0)',
                         plot_bgcolor='rgba(0,0,0,0)',
                         font=dict(family="Plus Jakarta Sans", color="#F9FAFB"),
-                        xaxis=dict(title="Total Gasto (R$)", gridcolor="rgba(212, 175, 55, 0.1)"),
+                        xaxis=dict(title="Total Gasto (R$)", gridcolor="rgba(212, 175, 55, 0.1)", range=[0, max_val_sub * 1.28]),
                         yaxis=dict(title="", showgrid=False),
                         coloraxis_showscale=False,
-                        margin=dict(l=10, r=40, t=10, b=10)
+                        margin=dict(l=10, r=115, t=10, b=10),
+                        clickmode='event+select'
                     )
-                    st.plotly_chart(fig_sub, use_container_width=True)
+                    ev_sub = st.plotly_chart(
+                        fig_sub,
+                        use_container_width=True,
+                        on_select="rerun",
+                        selection_mode="points",
+                        key=f"chart_sub_com_{mes_selecionado}_{ano_selecionado}"
+                    )
+                    if ev_sub and hasattr(ev_sub, "selection") and ev_sub.selection and ev_sub.selection.points:
+                        pt0 = ev_sub.selection.points[0]
+                        subcat_clicada_graf = pt0.get("y") or (pt0.get("customdata")[0] if pt0.get("customdata") else None)
+
+                    opcoes_sub_at = list(df_desp_sub.sort_values('valor', ascending=False)['subcategoria'])
+                    idx_sub_at = opcoes_sub_at.index(subcat_clicada_graf) if subcat_clicada_graf in opcoes_sub_at else 0
+                    ca1, ca2 = st.columns([1.7, 1.3], vertical_alignment="bottom")
+                    with ca1:
+                        sub_escolhida_at = st.selectbox(
+                            "🔍 Categoria selecionada:",
+                            opcoes_sub_at,
+                            index=idx_sub_at,
+                            key=f"sel_at_sub_com_{mes_selecionado}_{ano_selecionado}"
+                        )
+                    with ca2:
+                        if st.button("📊 Abrir em Extrato e Alertas", key=f"btn_at_sub_com_{mes_selecionado}_{ano_selecionado}", use_container_width=True):
+                            ir_para_extrato_filtrado_com(
+                                dt_ini_graf, dt_fim_graf,
+                                subcategoria=sub_escolhida_at,
+                                rotulo_origem=f"Categoria: {sub_escolhida_at}"
+                            )
+
                 with tab_g_503020:
                     cores_cat_pizza = {
-                        'Necessidade (50%)': '#4E89AE',   # Azul Ardósia Suave
-                        'Desejo (30%)': '#D97736',        # Âmbar / Terracota Suave
-                        'Investimento (20%)': '#42986E',   # Verde Sálvia / Esmeralda Suave
-                        'Renda (Não se aplica)': '#8E9AA8' # Cinza Neutro Suave
+                        'Necessidade (50%)': '#4E89AE',
+                        'Desejo (30%)': '#D97736',
+                        'Investimento (20%)': '#42986E',
+                        'Renda (Não se aplica)': '#8E9AA8'
                     }
+                    df_desp_503020 = df_desp_class.groupby('categoria_503020', as_index=False)['valor'].sum()
                     fig_cat = px.pie(
-                        df_mes[df_mes['tipo'] == 'Despesa'], 
-                        values='valor', 
-                        names='categoria_503020', 
-                        hole=0.45, 
+                        df_desp_503020,
+                        values='valor',
+                        names='categoria_503020',
+                        hole=0.45,
                         color='categoria_503020',
-                        color_discrete_map=cores_cat_pizza
+                        color_discrete_map=cores_cat_pizza,
+                        custom_data=['categoria_503020']
                     )
                     fig_cat.update_traces(
                         opacity=0.90,
@@ -385,34 +511,59 @@ def render_painel_principal(user_id, nome_usuario="", manu_face_b64=""):
                         font=dict(family="Plus Jakarta Sans", color="#F9FAFB"),
                         legend=dict(orientation="h", yanchor="bottom", y=-0.25, xanchor="center", x=0.5)
                     )
-                    st.plotly_chart(fig_cat, use_container_width=True)
+                    ev_cat = st.plotly_chart(
+                        fig_cat,
+                        use_container_width=True,
+                        on_select="rerun",
+                        selection_mode="points",
+                        key=f"chart_503020_com_{mes_selecionado}_{ano_selecionado}"
+                    )
+                    if ev_cat and hasattr(ev_cat, "selection") and ev_cat.selection and ev_cat.selection.points:
+                        ptc = ev_cat.selection.points[0]
+                        cat503020_clicada_graf = ptc.get("label") or (ptc.get("customdata")[0] if ptc.get("customdata") else None)
+
+                    opcoes_cat_at = list(df_desp_503020.sort_values('valor', ascending=False)['categoria_503020'])
+                    idx_cat_at = opcoes_cat_at.index(cat503020_clicada_graf) if cat503020_clicada_graf in opcoes_cat_at else 0
+                    cc1, cc2 = st.columns([1.7, 1.3], vertical_alignment="bottom")
+                    with cc1:
+                        cat_escolhida_at = st.selectbox(
+                            "🎯 Regra 50/30/20 selecionada:",
+                            opcoes_cat_at,
+                            index=idx_cat_at,
+                            key=f"sel_at_503020_com_{mes_selecionado}_{ano_selecionado}"
+                        )
+                    with cc2:
+                        if st.button("📊 Abrir 50/30/20 no Extrato", key=f"btn_at_503020_com_{mes_selecionado}_{ano_selecionado}", use_container_width=True):
+                            ir_para_extrato_filtrado_com(
+                                dt_ini_graf, dt_fim_graf,
+                                busca=cat_escolhida_at,
+                                rotulo_origem=f"Regra 50/30/20: {cat_escolhida_at}"
+                            )
             else:
                 st.write("Sem despesas para exibir.")
-                
+
         with c_graf2:
             st.write("#### 🏛️ Gastos por Banco/Cartão")
-            if despesas > 0:
-                # Calcula despesas por banco
-                desp_banco = df_mes[df_mes['tipo'] == 'Despesa'].groupby('banco')['valor'].sum().reset_index()
-                
-                # Verifica estornos (Receitas atreladas a faturas de cartão)
-                estornos = df_mes[(df_mes['tipo'] == 'Receita') & (df_mes['banco'].str.contains('Cartão', case=False, na=False))].groupby('banco')['valor'].sum().reset_index()
-                
+            if despesas > 0 and not df_desp_class.empty:
+                desp_banco = df_desp_class.groupby('banco')['valor'].sum().reset_index()
+                estornos = df_mes[(df_mes['tipo'] == 'Receita') & (df_mes['banco'].astype(str).str.contains('Cartão', case=False, na=False))].groupby('banco')['valor'].sum().reset_index()
+
                 if not estornos.empty:
                     bancos = pd.merge(desp_banco, estornos, on='banco', how='left', suffixes=('', '_estorno'))
                     bancos['valor_estorno'] = bancos['valor_estorno'].fillna(0)
                     bancos['valor'] = bancos['valor'] - bancos['valor_estorno']
                 else:
                     bancos = desp_banco
-                    
+
                 mapa_cores_banco = {b: obter_cor_banco(b) for b in bancos['banco'].unique()}
                 fig_banco = px.bar(
-                    bancos, 
-                    x='banco', 
-                    y='valor', 
-                    text_auto='.2s', 
-                    color='banco', 
-                    color_discrete_map=mapa_cores_banco
+                    bancos,
+                    x='banco',
+                    y='valor',
+                    text_auto='.2s',
+                    color='banco',
+                    color_discrete_map=mapa_cores_banco,
+                    custom_data=['banco']
                 )
                 fig_banco.update_traces(
                     opacity=0.88,
@@ -423,11 +574,147 @@ def render_painel_principal(user_id, nome_usuario="", manu_face_b64=""):
                     plot_bgcolor='rgba(0,0,0,0)',
                     font=dict(family="Plus Jakarta Sans", color="#F9FAFB"),
                     xaxis=dict(showgrid=False),
-                    yaxis=dict(gridcolor="rgba(212, 175, 55, 0.1)")
+                    yaxis=dict(gridcolor="rgba(212, 175, 55, 0.1)"),
+                    clickmode='event+select'
                 )
-                st.plotly_chart(fig_banco, use_container_width=True)
+                ev_bco = st.plotly_chart(
+                    fig_banco,
+                    use_container_width=True,
+                    on_select="rerun",
+                    selection_mode="points",
+                    key=f"chart_bco_com_{mes_selecionado}_{ano_selecionado}"
+                )
+                if ev_bco and hasattr(ev_bco, "selection") and ev_bco.selection and ev_bco.selection.points:
+                    ptb = ev_bco.selection.points[0]
+                    banco_clicado_graf = ptb.get("x") or (ptb.get("customdata")[0] if ptb.get("customdata") else None)
+
+                opcoes_bco_at = list(bancos.sort_values('valor', ascending=False)['banco'])
+                idx_bco_at = opcoes_bco_at.index(banco_clicado_graf) if banco_clicado_graf in opcoes_bco_at else 0
+                cb1, cb2 = st.columns([1.7, 1.3], vertical_alignment="bottom")
+                with cb1:
+                    bco_escolhido_at = st.selectbox(
+                        "🏦 Conta/Cartão selecionado:",
+                        opcoes_bco_at,
+                        index=idx_bco_at,
+                        key=f"sel_at_bco_com_{mes_selecionado}_{ano_selecionado}"
+                    )
+                with cb2:
+                    if st.button("📊 Abrir em Extrato e Alertas", key=f"btn_at_bco_com_{mes_selecionado}_{ano_selecionado}", use_container_width=True):
+                        ir_para_extrato_filtrado_com(
+                            dt_ini_graf, dt_fim_graf,
+                            banco=bco_escolhido_at,
+                            rotulo_origem=f"Banco/Cartão: {bco_escolhido_at}"
+                        )
             else:
                 st.write("Sem despesas para exibir.")
+
+        # --- PAINEL DE INSPEÇÃO E AJUSTE RÁPIDO DOS LANÇAMENTOS DO GRÁFICO CLICADO ---
+        if despesas > 0 and not df_desp_class.empty:
+            clicou_em_barra = bool(subcat_clicada_graf or banco_clicado_graf or cat503020_clicada_graf)
+            if subcat_clicada_graf:
+                titulo_exp_graf = f"🔎 Lançamentos de '{subcat_clicada_graf}' — Verificar e Fazer Ajustes (Clique para expandir)"
+            elif banco_clicado_graf:
+                titulo_exp_graf = f"🔎 Lançamentos de '{banco_clicado_graf}' — Verificar e Fazer Ajustes (Clique para expandir)"
+            elif cat503020_clicada_graf:
+                titulo_exp_graf = f"🔎 Lançamentos de '{cat503020_clicada_graf}' — Verificar e Fazer Ajustes (Clique para expandir)"
+            else:
+                titulo_exp_graf = "🔎 Inspecionar e Ajustar Lançamentos Incluídos nos Gráficos Acima (Clique em uma barra do gráfico ou abra aqui)"
+
+            with st.expander(titulo_exp_graf, expanded=clicou_em_barra):
+                f_g1, f_g2, f_g3, f_g4 = st.columns([1.4, 1.2, 1.1, 1.1], vertical_alignment="bottom")
+                opcoes_sub_insp = ["Todas"] + sorted(list(df_desp_class['subcategoria'].dropna().unique()))
+                opcoes_bco_insp = ["Todos"] + sorted(list(df_desp_class['banco'].dropna().unique()))
+                opcoes_cat_insp = ["Todas"] + sorted(list(df_desp_class['categoria_503020'].dropna().unique()))
+
+                idx_s_insp = opcoes_sub_insp.index(subcat_clicada_graf) if subcat_clicada_graf in opcoes_sub_insp else 0
+                idx_b_insp = opcoes_bco_insp.index(banco_clicado_graf) if banco_clicado_graf in opcoes_bco_insp else 0
+                idx_c_insp = opcoes_cat_insp.index(cat503020_clicada_graf) if cat503020_clicada_graf in opcoes_cat_insp else 0
+
+                with f_g1:
+                    sub_insp_sel = st.selectbox("🏷️ Filtrar Categoria (Ícone):", opcoes_sub_insp, index=idx_s_insp, key=f"insp_sub_com_{mes_selecionado}_{ano_selecionado}_{subcat_clicada_graf}")
+                with f_g2:
+                    bco_insp_sel = st.selectbox("🏦 Filtrar Banco/Cartão:", opcoes_bco_insp, index=idx_b_insp, key=f"insp_bco_com_{mes_selecionado}_{ano_selecionado}_{banco_clicado_graf}")
+                with f_g3:
+                    cat_insp_sel = st.selectbox("🎯 Filtrar Regra 50/30/20:", opcoes_cat_insp, index=idx_c_insp, key=f"insp_cat_com_{mes_selecionado}_{ano_selecionado}_{cat503020_clicada_graf}")
+                with f_g4:
+                    if st.button("🚀 Abrir Lista Completa em Extrato e Alertas", type="primary", use_container_width=True, key=f"btn_jump_ext_com_{mes_selecionado}_{ano_selecionado}"):
+                        ir_para_extrato_filtrado_com(
+                            dt_ini_graf,
+                            dt_fim_graf,
+                            subcategoria=sub_insp_sel if sub_insp_sel != "Todas" else "Todas as Categorias",
+                            banco=bco_insp_sel,
+                            busca=cat_insp_sel if cat_insp_sel != "Todas" else "",
+                            rotulo_origem=f"{sub_insp_sel if sub_insp_sel != 'Todas' else 'Todas'} | {bco_insp_sel}"
+                        )
+
+                df_insp = df_desp_class.copy()
+                if sub_insp_sel != "Todas":
+                    df_insp = df_insp[df_insp['subcategoria'] == sub_insp_sel]
+                if bco_insp_sel != "Todos":
+                    df_insp = df_insp[df_insp['banco'] == bco_insp_sel]
+                if cat_insp_sel != "Todas":
+                    df_insp = df_insp[df_insp['categoria_503020'] == cat_insp_sel]
+
+                df_insp = df_insp.sort_values('valor', ascending=False)
+                soma_insp = df_insp['valor'].sum()
+                soma_insp_fmt = f"R$ {soma_insp:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                st.markdown(f"**Exibindo `{len(df_insp)}` lançamento(s) • Total:** `{soma_insp_fmt}` — *Dê 2 cliques em Categoria (Ícone), Regra 50/30/20, Tipo ou Status para ajustar:*")
+
+                if not df_insp.empty:
+                    df_ed_graf = pd.DataFrame({
+                        'id': df_insp['id'].values,
+                        'Tipo': df_insp['tipo'].values,
+                        'Descrição': df_insp['descricao'].values,
+                        'Valor': df_insp['valor'].apply(lambda x: f"R$ {float(x):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")).values,
+                        'Data da Compra': pd.to_datetime(df_insp['data_vencimento']).dt.strftime('%d/%m/%Y').values,
+                        'Subcategoria': df_insp['subcategoria'].values,
+                        'Categoria': df_insp['categoria_503020'].values,
+                        'Conta/Banco': df_insp['banco'].values,
+                        'Status': df_insp['status'].values,
+                    })
+                    opcoes_cat_503020_g = [
+                        "Necessidade (50%)",
+                        "Desejo (30%)",
+                        "Investimento (20%)",
+                        "Renda (Não se aplica)",
+                        CATEGORIA_SEM_CLASSIFICACAO
+                    ]
+                    df_ed_graf_res = st.data_editor(
+                        df_ed_graf,
+                        column_config={
+                            "id": st.column_config.NumberColumn("ID", disabled=True, width="small"),
+                            "Tipo": st.column_config.SelectboxColumn("Tipo ✏️", options=["Despesa", "Receita", "Outras Receitas", "Resgate de Investimento", "Informativo"], required=True, width="small"),
+                            "Descrição": st.column_config.TextColumn("Descrição", disabled=True, width="medium"),
+                            "Valor": st.column_config.TextColumn("Valor", disabled=True, width="small"),
+                            "Data da Compra": st.column_config.TextColumn("Data", disabled=True, width="small"),
+                            "Subcategoria": st.column_config.SelectboxColumn("Categoria (Ícone) 🏷️", options=TODAS_SUBCATEGORIAS, required=True, width="medium"),
+                            "Categoria": st.column_config.SelectboxColumn("Regra 50/30/20 ✏️", options=opcoes_cat_503020_g, required=True, width="medium"),
+                            "Conta/Banco": st.column_config.TextColumn("Banco/Cartão", disabled=True, width="small"),
+                            "Status": st.column_config.SelectboxColumn("Status ✅", options=["Pago", "Pendente", "A Pagar"], required=True, width="small"),
+                        },
+                        disabled=["id", "Descrição", "Valor", "Data da Compra", "Conta/Banco"],
+                        hide_index=True,
+                        use_container_width=True,
+                        key=f"editor_inline_graf_com_{mes_selecionado}_{ano_selecionado}_{sub_insp_sel}_{bco_insp_sel}_{cat_insp_sel}"
+                    )
+                    if st.button("💾 Salvar Ajustes dos Lançamentos Selecionados", type="primary", use_container_width=True, key=f"btn_save_inline_graf_com_{mes_selecionado}_{ano_selecionado}"):
+                        alteracoes_g = []
+                        for idx_g, r_novo in df_ed_graf_res.iterrows():
+                            r_orig = df_ed_graf.loc[idx_g]
+                            tp_n = r_novo["Tipo"]
+                            cat_n = r_novo["Categoria"]
+                            sub_n = r_novo["Subcategoria"]
+                            st_n = r_novo["Status"]
+                            if sub_n != r_orig["Subcategoria"] and cat_n == r_orig["Categoria"]:
+                                cat_n = database.MAPA_SUBCATEGORIA_503020.get(sub_n, cat_n)
+                            if tp_n != r_orig["Tipo"] or cat_n != r_orig["Categoria"] or sub_n != r_orig["Subcategoria"] or st_n != r_orig["Status"]:
+                                alteracoes_g.append((tp_n, cat_n, sub_n, st_n, int(r_novo["id"])))
+                        if alteracoes_g:
+                            atualizar_categorias_lote(alteracoes_g)
+                            st.toast(f"✅ {len(alteracoes_g)} lançamento(s) ajustado(s) com sucesso!")
+                            st.rerun()
+                        else:
+                            st.info("Nenhuma alteração detectada na tabela acima.")
 
         # --- TETO DE GASTOS POR CATEGORIA (ORÇAMENTO INTELIGENTE - APPS NOTA 5) ---
         st.markdown("---")

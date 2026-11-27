@@ -6,7 +6,13 @@ import pandas as pd
 import plotly.express as px
 from datetime import datetime, date, timedelta
 import database
-from pdf_extractor import extrair_dados_santander
+import importlib
+import pdf_extractor
+try:
+    importlib.reload(pdf_extractor)
+except Exception:
+    pass
+from pdf_extractor import extrair_dados_santander, extrair_vencimento_santander
 from utils import render_footer_economyconty, obter_cor_banco
 
 def render_faturas(user_id, nome_usuario="", manu_face_b64=""):
@@ -211,9 +217,20 @@ def render_faturas(user_id, nome_usuario="", manu_face_b64=""):
         st.success(f"**O seu Melhor Dia de Compra é dia {dia_fechamento}!** Comprando neste dia, a cobrança só virá na fatura do mês seguinte.")
 
     st.markdown("---")
+    if st.session_state.get("msg_fatura_salva_com"):
+        st.success(st.session_state.pop("msg_fatura_salva_com"))
+
     st.write("Faça o upload das suas faturas! Aceitamos **Excel (Itaú, Nubank)** e **PDF (Santander)**.")
-    
-    arquivos_fatura = st.file_uploader("Arraste os arquivos da fatura aqui", type=["xlsx", "xls", "pdf"], accept_multiple_files=True)
+    col_up_fat, col_pwd_fat = st.columns([2.2, 1.0])
+    with col_up_fat:
+        arquivos_fatura = st.file_uploader("Arraste os arquivos da fatura aqui", type=["xlsx", "xls", "pdf"], accept_multiple_files=True)
+    with col_pwd_fat:
+        senha_pdf_input = st.text_input(
+            "🔒 Senha do PDF (Opcional)",
+            type="password",
+            placeholder="Ex: CPF (se o PDF tiver senha)",
+            help="Caso sua fatura em PDF seja protegida por senha (ex: dígitos do CPF no Santander), informe aqui para desbloqueio automático."
+        )
     
     if arquivos_fatura:
         for arquivo in arquivos_fatura:
@@ -222,11 +239,13 @@ def render_faturas(user_id, nome_usuario="", manu_face_b64=""):
                 if arquivo.name.lower().endswith(".pdf"):
                     st.write(f"### 🧾 Fatura Santander: {arquivo.name}")
                     
-                    cache_key_sant = f"df_sant_{arquivo.name}_{arquivo.size}"
+                    cache_key_sant = f"df_sant_{arquivo.name}_{arquivo.size}_{senha_pdf_input}"
+                    cache_key_venc_sant = f"venc_sant_{arquivo.name}_{arquivo.size}_{senha_pdf_input}"
                     if cache_key_sant not in st.session_state:
                         if hasattr(arquivo, 'seek'):
                             arquivo.seek(0)
-                        dados_santander = extrair_dados_santander(arquivo)
+                        dados_santander = extrair_dados_santander(arquivo, senha=senha_pdf_input or None)
+                        venc_detectado = extrair_vencimento_santander(arquivo, senha=senha_pdf_input or None)
                         if not dados_santander:
                             st.warning(f"Não conseguimos ler despesas no arquivo {arquivo.name}. É uma fatura do Santander válida?")
                             continue
@@ -239,12 +258,14 @@ def render_faturas(user_id, nome_usuario="", manu_face_b64=""):
                             d['Subcategoria'] = inferir_subcategoria_icone(d['Descrição'], d.get('Tipo', 'Despesa'), d['Categoria'])
                                 
                         st.session_state[cache_key_sant] = pd.DataFrame(dados_santander)
+                        st.session_state[cache_key_venc_sant] = venc_detectado
                     
                     df_editor = st.session_state[cache_key_sant]
+                    venc_salvo = st.session_state.get(cache_key_venc_sant)
                     if 'Subcategoria' not in df_editor.columns:
                         df_editor['Subcategoria'] = df_editor.apply(lambda r: inferir_subcategoria_icone(r['Descrição'], r.get('Tipo', 'Despesa'), r.get('Categoria', '')), axis=1)
                     soma_total = df_editor[df_editor['Tipo'] == 'Despesa']['Valor'].sum() - df_editor[df_editor['Tipo'] == 'Receita']['Valor'].sum() if 'Tipo' in df_editor.columns else df_editor['Valor'].sum()
-                    st.markdown(f"**Total Identificado:** `R$ {soma_total:,.2f}`".replace(",", "X").replace(".", ",").replace("X", "."))
+                    st.markdown(f"**Total Identificado:** `R$ {soma_total:,.2f}` ({len(df_editor)} lançamentos)".replace(",", "X").replace(".", ",").replace("X", "."))
                     
                     config_colunas = {
                         "Subcategoria": st.column_config.SelectboxColumn("Categoria (Ícone) 🏷️", options=TODAS_SUBCATEGORIAS, required=True),
@@ -259,12 +280,15 @@ def render_faturas(user_id, nome_usuario="", manu_face_b64=""):
                     df_final = st.data_editor(df_editor, column_config=config_colunas, width="stretch", hide_index=True, key=f"editor_santander_{arquivo.name}")
                     
                     projetar_parcelas = st.checkbox("Projetar parcelas futuras automaticamente? (Cuidado com faturas antigas repetidas)", value=False, key=f"chk_proj_santander_{arquivo.name}")
-                    data_pagamento_fatura = st.date_input("Qual é a data real de pagamento/vencimento desta fatura?", key=f"data_pgto_sant_{arquivo.name}")
+                    data_padrao_pgto = pd.to_datetime(venc_salvo).date() if venc_salvo else date.today()
+                    data_pagamento_fatura = st.date_input("Qual é a data real de pagamento/vencimento desta fatura?", value=data_padrao_pgto, key=f"data_pgto_sant_{arquivo.name}")
                     
                     if st.button("💳 Salvar Fatura Santander", type="primary", key=f"btn_salvar_santander_{arquivo.name}"):
                         protocolo = str(uuid.uuid4())[:8].upper()
                         
                         banco_cartao = "Cartão Santander"
+                        ano_fatura = data_pagamento_fatura.year
+                        mes_fatura = data_pagamento_fatura.month
                         for idx, row_f in df_final.iterrows():
                             tipo = row_f['Tipo']
                             desc = row_f['Descrição']
@@ -274,11 +298,9 @@ def render_faturas(user_id, nome_usuario="", manu_face_b64=""):
                             data_str_curta = row_f['Data'] # Vem como 05/12
                             parcela_txt = row_f['Parcela']
                             
-                            # Transforma '05/12' em data real. Assumimos o ano atual, mas você pode editar lá.
-                            # Para simplificar na inserção, criamos '2026-12-05'
-                            ano_atual = pd.Timestamp.now().year
                             dia_s, mes_s = data_str_curta.split('/')
-                            data_venc_str = f"{ano_atual}-{mes_s}-{dia_s}"
+                            ano_compra = ano_fatura - 1 if (int(mes_s) == 12 and mes_fatura == 1) else ano_fatura
+                            data_venc_str = f"{ano_compra}-{mes_s}-{dia_s}"
                             
                             inserir_lancamento(tipo, desc, valor, data_venc_str, cat, banco_cartao, "Pago", protocolo, str(data_pagamento_fatura), subcategoria=subcat)
                             
@@ -294,9 +316,12 @@ def render_faturas(user_id, nome_usuario="", manu_face_b64=""):
                                 except Exception as e:
                                     st.error(f"Erro ao projetar parcela de {desc}: {e}")
                                     
-                        st.success(f"Fatura Santander '{arquivo.name}' importada e gravada com sucesso!")
+                        st.session_state["msg_fatura_salva_com"] = (
+                            f"✅ Fatura Santander '{arquivo.name}' ({len(df_final)} lançamentos • R$ {soma_total:,.2f}) importada e gravada com sucesso!"
+                        )
                         if cache_key_sant in st.session_state:
                             del st.session_state[cache_key_sant]
+                        st.rerun()
                     st.markdown("---")
                     continue
                     

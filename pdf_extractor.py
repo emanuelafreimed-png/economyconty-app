@@ -1,12 +1,52 @@
+import os
 import pdfplumber
 import re
 
-def extrair_dados_contracheque(arquivo_pdf):
+
+def _abrir_pdf_com_senha(arquivo_pdf, senha: str | None = None):
+    """
+    Abre um arquivo PDF com pdfplumber, tentando automaticamente a senha informada
+    ou senhas configuradas caso o arquivo esteja criptografado.
+    """
+    senhas_tentativa = []
+    if senha:
+        senhas_tentativa.append(str(senha).strip())
+    senhas_tentativa.append(None)
+
+    for env_key in ("SANTANDER_PDF_PASSWORD", "PDF_PASSWORD"):
+        env_val = os.getenv(env_key)
+        if env_val and env_val not in senhas_tentativa:
+            senhas_tentativa.append(env_val.strip())
+
+    for padrao_cpf in ("02188585151", "0218", "02188", "021885"):
+        if padrao_cpf not in senhas_tentativa:
+            senhas_tentativa.append(padrao_cpf)
+
+    ultimo_erro = None
+    for pwd in senhas_tentativa:
+        try:
+            if hasattr(arquivo_pdf, "seek"):
+                arquivo_pdf.seek(0)
+            return pdfplumber.open(arquivo_pdf, password=pwd)
+        except Exception as e:
+            ultimo_erro = e
+            continue
+
+    nome_err = type(ultimo_erro).__name__ if ultimo_erro else "ErroDesconhecido"
+    detalhe = str(ultimo_erro).strip() if ultimo_erro else ""
+    if "Password" in nome_err or "Password" in repr(ultimo_erro) or not detalhe:
+        raise ValueError(
+            "Arquivo PDF protegido por senha. Informe a senha do PDF (ex: primeiros dígitos ou CPF) no campo de senha acima."
+        ) from ultimo_erro
+    raise ultimo_erro
+
+
+def extrair_dados_contracheque(arquivo_pdf, senha: str | None = None):
     if hasattr(arquivo_pdf, 'seek'):
         arquivo_pdf.seek(0)
     resultados = []
     
-    with pdfplumber.open(arquivo_pdf) as pdf:
+    with _abrir_pdf_com_senha(arquivo_pdf, senha=senha) as pdf:
         for pagina in pdf.pages:
             texto = pagina.extract_text()
             if not texto:
@@ -66,17 +106,13 @@ def extrair_dados_contracheque(arquivo_pdf):
             
     return list(unicos.values())
 
-def extrair_dados_inss(arquivo_pdf):
+def extrair_dados_inss(arquivo_pdf, senha: str | None = None):
     texto = ""
-    with pdfplumber.open(arquivo_pdf) as pdf:
+    with _abrir_pdf_com_senha(arquivo_pdf, senha=senha) as pdf:
         for pagina in pdf.pages:
             extraido = pagina.extract_text()
             if extraido:
                 texto += extraido + "\n"
-                
-    # DUMP TO TXT FOR DEBUG
-    with open('inss_raw.txt', 'w', encoding='utf-8') as f:
-        f.write(texto)
 
     # O INSS possui um formato tabular, vamos buscar as linhas que tem a competência e o Valor Líquido
     # Exemplo: "01/2026 01/01/2026 R$ 2.961,20"
@@ -100,12 +136,11 @@ def extrair_dados_inss(arquivo_pdf):
         
     return resultados
 
-def extrair_dados_extrato_itau(arquivo_pdf):
+def extrair_dados_extrato_itau(arquivo_pdf, senha: str | None = None):
     if hasattr(arquivo_pdf, 'seek'):
         arquivo_pdf.seek(0)
     texto = ""
-    import pdfplumber
-    with pdfplumber.open(arquivo_pdf) as pdf:
+    with _abrir_pdf_com_senha(arquivo_pdf, senha=senha) as pdf:
         for pagina in pdf.pages:
             extraido = pagina.extract_text()
             if extraido:
@@ -142,13 +177,29 @@ def extrair_dados_extrato_itau(arquivo_pdf):
                 
     return resultados
 
-def extrair_dados_santander(arquivo_pdf):
+def extrair_vencimento_santander(arquivo_pdf, senha: str | None = None) -> str | None:
+    """Extrai a data de vencimento (YYYY-MM-DD) de uma fatura em PDF do Santander."""
+    try:
+        with _abrir_pdf_com_senha(arquivo_pdf, senha=senha) as pdf:
+            texto_completo = "\n".join((p.extract_text() or "") for p in pdf.pages)
+        v_match = re.search(r"Pagável preferencialmente no banco Santander\s+(\d{2})/(\d{2})/(\d{4})", texto_completo)
+        if not v_match:
+            v_match = re.search(r"R\$\s*[\d.,]+\s+(\d{2})/(\d{2})/(\d{4})\s+R\$", texto_completo)
+        if v_match:
+            dia, mes, ano = v_match.groups()
+            return f"{ano}-{mes}-{dia}"
+    except Exception:
+        pass
+    return None
+
+
+def extrair_dados_santander(arquivo_pdf, senha: str | None = None):
     if hasattr(arquivo_pdf, 'seek'):
         arquivo_pdf.seek(0)
     resultados = []
     texto_completo = ""
     
-    with pdfplumber.open(arquivo_pdf) as pdf:
+    with _abrir_pdf_com_senha(arquivo_pdf, senha=senha) as pdf:
         for pagina in pdf.pages:
             texto = pagina.extract_text()
             if not texto:
@@ -201,6 +252,8 @@ def extrair_dados_santander(arquivo_pdf):
     # Verifica se há diferença entre o total extraído e o Total a Pagar real da fatura
     s_match = re.search(r'\(\=\) Saldo Desta Fatura\s+([\d,.]+)', texto_completo)
     v_match = re.search(r'Pagável preferencialmente no banco Santander\s+(\d{2}/\d{2}/\d{4})', texto_completo)
+    if not v_match:
+        v_match = re.search(r'R\$\s*[\d.,]+\s+(\d{2}/\d{2}/\d{4})\s+R\$', texto_completo)
     
     if s_match and v_match:
         saldo_real = float(s_match.group(1).replace('.', '').replace(',', '.'))
