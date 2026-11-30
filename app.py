@@ -588,6 +588,7 @@ if not st.session_state.usuario_logado:
                         st.session_state.user_id = uid
                         st.session_state.nome_usuario = nome
                         st.session_state.plano_usuario = plano
+                        st.session_state["nav_menu_comercial"] = "✍️ Lançamentos"
                         st.rerun()
                     else:
                         st.error("Credenciais inválidas. Verifique seu usuário e senha.")
@@ -676,7 +677,7 @@ nome_usuario = st.session_state.nome_usuario
 
 # Barra Lateral Estilo App Mobile (Referência de Mercado: Perfil + Saldo no Topo + Menu 1 Clique)
 if "nav_menu_comercial" not in st.session_state:
-    st.session_state["nav_menu_comercial"] = "🏠 Painel Principal"
+    st.session_state["nav_menu_comercial"] = "✍️ Lançamentos"
 if "nav_redirect_menu" in st.session_state and st.session_state["nav_redirect_menu"]:
     st.session_state["nav_menu_comercial"] = st.session_state.pop("nav_redirect_menu")
 
@@ -801,17 +802,18 @@ with st.sidebar:
 
     # --- LISTA DE MENU EM 1 TOQUE (ESTILO DRAWER NATIVO DA REFERÊNCIA) ---
     ITENS_MENU_DRAWER = [
-        ("🪙  Início", "🏠 Painel Principal"),
+        ("✍️  Lançamentos & 3 Caixinhas", "✍️ Lançamentos"),
+        ("🪙  Painel & Gráficos", "🏠 Painel Principal"),
         ("💰  Contas & Extrato", "📊 Extrato e Alertas"),
-        ("✍️  Lançamentos & IA", "✍️ Lançamentos"),
         ("📝  Lembretes & Anotações", "📝 Lembretes & Anotações"),
         ("🔄  Pagamentos & Faturas", "💳 Faturas de Cartão"),
         ("📊  Meu Patrimônio", "💼 Meu Patrimônio"),
         ("🎯  Sonhos & Caixinhas", "🎯 Sonhos & Caixinhas"),
+        ("📖  Guia: Como Usar o App", "📖 Guia de Como Usar"),
         ("⚙️  Configurações", "⚙️ Minha Conta"),
     ]
 
-    menu_atual = st.session_state.get("nav_menu_comercial", "🏠 Painel Principal")
+    menu_atual = st.session_state.get("nav_menu_comercial", "✍️ Lançamentos")
     for rotulo_visivel, chave_destino in ITENS_MENU_DRAWER:
         ativo = (menu_atual == chave_destino)
         if st.button(
@@ -869,20 +871,21 @@ with st.sidebar:
     </div>
     """, unsafe_allow_html=True)
 
-menu = st.session_state.get("nav_menu_comercial", "🏠 Painel Principal")
+menu = st.session_state.get("nav_menu_comercial", "✍️ Lançamentos")
 user_id = st.session_state.user_id
 nome_usuario = st.session_state.nome_usuario
 
 # --- BARRA DE ACESSO RÁPIDO NO TOPO DA TELA (FACILITA O ACESSO MESMO COM O MENU LATERAL FECHADO) ---
-cols_top_nav = st.columns([0.95, 1.05, 1.0, 1.15, 1.05, 1.05, 1.05, 0.9])
+cols_top_nav = st.columns([1.15, 0.95, 1.0, 1.1, 1.0, 1.05, 1.0, 0.95, 0.85])
 ATALHOS_TOPO = [
-    ("🪙 Início", "🏠 Painel Principal"),
-    ("💰 Contas", "📊 Extrato e Alertas"),
-    ("✍️ Lançar", "✍️ Lançamentos"),
+    ("✍️ 3 Caixinhas", "✍️ Lançamentos"),
+    ("🪙 Painel", "🏠 Painel Principal"),
+    ("💰 Extrato", "📊 Extrato e Alertas"),
     ("📝 Lembretes", "📝 Lembretes & Anotações"),
     ("🔄 Faturas", "💳 Faturas de Cartão"),
     ("📊 Patrimônio", "💼 Meu Patrimônio"),
     ("🎯 Sonhos", "🎯 Sonhos & Caixinhas"),
+    ("📖 Guia", "📖 Guia de Como Usar"),
     ("⚙️ Config.", "⚙️ Minha Conta"),
 ]
 for idx_tn, (lbl_tn, dest_tn) in enumerate(ATALHOS_TOPO):
@@ -1158,6 +1161,108 @@ elif "Lembretes" in menu or "Anotações" in menu:
             _db_lemb.salvar_bloco_notas_livre(user_id, novo_texto_livre_c)
             st.success("✅ Suas anotações livres foram salvas!")
             st.rerun()
+
+elif "Guia" in menu:
+    st.markdown("""
+    <div style="margin-bottom: 1.2rem; padding-bottom: 0.8rem; border-bottom: 1px solid rgba(212, 175, 55, 0.25);">
+        <h1 style="margin: 0; font-size: 2rem; font-weight: 800; background: linear-gradient(90deg, #F9FAFB, #FFDE7A); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+            📖 Guia Rápido: Como Utilizar o EconomyContY
+        </h1>
+        <p style="margin: 4px 0 0 0; color: #9CA3AF; font-size: 0.92rem;">
+            Resumo simplificado do passo a passo e da função de cada aba do aplicativo
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    GUIA_ABAS_COMERCIAL = [
+        (
+            "1️⃣ ✍️ Lançamentos & As 3 Caixinhas (50/30/20)",
+            "Página Inicial do App",
+            "#10B981",
+            "É por onde tudo começa! Escolha entre <b>📤 DESPESAS</b> ou <b>📥 RENDA</b>, clique no <b>ícone circular colorido</b> dentro de uma das 3 Caixinhas (<b>50% Essencial</b>, <b>30% Estilo de Vida</b> ou <b>20% Futuro</b>), informe o valor e clique em <b>Salvar</b>. Você também pode ler cupons fiscais com o <b>📸 Scanner IA</b> ou importar extratos na aba <b>📂 Importar CSV</b>.",
+            "✍️ Lançamentos",
+            "✍️ Abrir Lançamentos & 3 Caixinhas"
+        ),
+        (
+            "2️⃣ 🪙 Painel & Gráficos (Dashboard Executivo)",
+            "Visão Geral & Termômetro 50/30/20",
+            "#D4AF37",
+            "Mostra o resumo das suas Entradas, Saídas, Disponibilidade em Conta e o <b>Termômetro da Regra 50/30/20</b>. No botão <b>🏦 Saldo Inicial</b> você informa quanto tinha na conta no começo do ano. <b>Dica:</b> Clique em qualquer barra dos gráficos para ver e editar os lançamentos daquela categoria na mesma hora!",
+            "🏠 Painel Principal",
+            "🪙 Abrir Painel & Gráficos"
+        ),
+        (
+            "3️⃣ 💰 Contas & Extrato (Tabela Editável e Alertas)",
+            "Consulta, Filtros e Reclassificação",
+            "#38BDF8",
+            "Liste todos os seus lançamentos filtrando por mês, categoria, banco ou busca por texto. Na <b>✏️ Tabela Editável</b>, basta dar 2 cliques em qualquer linha para trocar a categoria, o ícone ou mudar o status de <i>Pendente</i> para <i>Pago</i>.",
+            "📊 Extrato e Alertas",
+            "💰 Abrir Contas & Extrato"
+        ),
+        (
+            "4️⃣ 📝 Lembretes & Anotações (Bloco Independente)",
+            "Agenda de Vencimentos & Post-it",
+            "#F59E0B",
+            "Funciona como seu caderno pessoal para <b>não esquecer de pagar nenhuma conta</b> (não altera o saldo nem os gráficos). Basta digitar o nome da conta e o <b>Dia do Vencimento (1 a 31)</b>. Quando pagar, clique em <b>✅ Paguei</b>. Ao lado, use o <b>Caderno Livre</b> para rascunhos gerais.",
+            "📝 Lembretes & Anotações",
+            "📝 Abrir Lembretes & Anotações"
+        ),
+        (
+            "5️⃣ 🔄 Pagamentos & Faturas de Cartão",
+            "Importação de Faturas & Melhor Dia de Compra",
+            "#EC4899",
+            "Descubra o melhor dia para comprar no seu cartão e faça upload das suas faturas em <b>Excel (Itaú/Nubank)</b> ou <b>PDF (Santander, inclusive com senha)</b>. O sistema classifica os itens automaticamente para você revisar antes de salvar.",
+            "💳 Faturas de Cartão",
+            "🔄 Abrir Faturas de Cartão"
+        ),
+        (
+            "6️⃣ 📊 Meu Patrimônio & Consultor IA",
+            "Investimentos, Reserva e Evolução",
+            "#8B5CF6",
+            "Cadastre seus saldos bancários e investimentos (CDB, Tesouro Direto, Previdência, FGTS, Cripto e Caixinhas). Acompanhe o gráfico de evolução patrimonial mês a mês e receba análises da <b>Consultora IA Manu</b>.",
+            "💼 Meu Patrimônio",
+            "📊 Abrir Meu Patrimônio"
+        ),
+        (
+            "7️⃣ 🎯 Sonhos & Caixinhas Planejadas",
+            "Metas Financeiras com Barra de Progresso",
+            "#14B8A6",
+            "Crie objetivos específicos (ex: <i>Reserva de Emergência, Viagem, Casa, Carro</i>) com valor-alvo e prazo. Sempre que guardar dinheiro, clique em <b>💰 + Aplicar na Caixinha</b> e o app mostrará exatamente quantos % faltam para realizar seu sonho!",
+            "🎯 Sonhos & Caixinhas",
+            "🎯 Abrir Sonhos & Caixinhas"
+        ),
+        (
+            "8️⃣ ⚙️ Configurações & Segurança",
+            "Perfil, Chave de IA e Senha",
+            "#64748B",
+            "Altere sua senha de acesso, consulte os dados do seu perfil e, se desejar, configure sua chave gratuita do Google Gemini para leitura de cupons por foto.",
+            "⚙️ Minha Conta",
+            "⚙️ Abrir Configurações"
+        ),
+    ]
+
+    for i_g in range(0, len(GUIA_ABAS_COMERCIAL), 2):
+        par_g = GUIA_ABAS_COMERCIAL[i_g:i_g + 2]
+        cols_g = st.columns(2, gap="medium")
+        for j_g, (tit_g, sub_g, cor_g, desc_g, dest_g, lbl_btn_g) in enumerate(par_g):
+            with cols_g[j_g]:
+                st.markdown(f"""
+                <div style="background: rgba(14, 54, 70, 0.55); border: 1px solid rgba(255,255,255,0.12); border-left: 5px solid {cor_g}; border-radius: 14px; padding: 16px 18px; margin-bottom: 8px; min-height: 165px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                        <div style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF;">{tit_g}</div>
+                        <span style="background: rgba(0,0,0,0.35); color: #FFDE7A; border: 1px solid rgba(212,175,55,0.35); font-size: 0.72rem; font-weight: 700; padding: 2px 9px; border-radius: 999px;">
+                            {sub_g}
+                        </span>
+                    </div>
+                    <div style="font-size: 0.85rem; color: #E2EEF0; margin-top: 10px; line-height: 1.45;">
+                        {desc_g}
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+                if st.button(lbl_btn_g, key=f"btn_guia_ir_{dest_g}", use_container_width=True):
+                    st.session_state["nav_menu_comercial"] = dest_g
+                    st.rerun()
+        st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
 
 elif "Minha Conta" in menu:
     st.markdown("<h2 class='brand-title' style='margin-bottom: 5px;'>Minha Conta & Segurança</h2>", unsafe_allow_html=True)

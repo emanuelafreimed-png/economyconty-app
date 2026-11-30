@@ -21,13 +21,37 @@ def render_lancamentos(user_id, nome_usuario="", manu_face_b64=""):
     inferir_subcategoria_icone = database.inferir_subcategoria_icone
 
     st.markdown('''
-    <div style="margin-bottom: 1.5rem; padding-bottom: 0.8rem; border-bottom: 1px solid rgba(212, 175, 55, 0.2);">
+    <div style="margin-bottom: 0.9rem; padding-bottom: 0.8rem; border-bottom: 1px solid rgba(212, 175, 55, 0.2);">
         <h1 style="margin: 0; font-size: 2rem; font-weight: 800; background: linear-gradient(90deg, #F9FAFB, #D4AF37); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
-            ✍️ Lançamentos Financeiros & Scanner IA
+            ✍️ Lançamentos Financeiros & As 3 Caixinhas (50/30/20)
         </h1>
-        <p style="margin: 4px 0 0 0; color: #E2EEF0; font-size: 0.95rem; font-weight: 500;">Capture notas fiscais com IA, registre receitas/despesas em lote ou importe extratos bancários</p>
+        <p style="margin: 4px 0 0 0; color: #E2EEF0; font-size: 0.95rem; font-weight: 500;">Clique em um ícone das 3 Caixinhas para lançar em segundos, leia cupons com IA ou importe seu extrato</p>
     </div>
     ''', unsafe_allow_html=True)
+
+    with st.expander("📖 Como utilizar o App? (Resumo rápido de cada aba — clique para abrir)", expanded=False):
+        st.markdown("""
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; font-size: 0.82rem; color: #E2EEF0;">
+            <div style="background:rgba(16,185,129,0.12); border-left:4px solid #10B981; padding:10px 12px; border-radius:8px;">
+                <b style="color:#FFFFFF;">1️⃣ ✍️ 3 Caixinhas (Esta Aba):</b> Clique em <b>DESPESAS</b> ou <b>RENDA</b>, escolha o <b>ícone circular colorido</b> dentro da Caixinha (50%, 30% ou 20%), digite o valor e salve!
+            </div>
+            <div style="background:rgba(212,175,55,0.12); border-left:4px solid #D4AF37; padding:10px 12px; border-radius:8px;">
+                <b style="color:#FFFFFF;">2️⃣ 🪙 Painel & Gráficos:</b> Veja seu saldo, defina o <b>🏦 Saldo Inicial</b> do ano, acompanhe o Termômetro 50/30/20 e clique nas barras dos gráficos para editar itens.
+            </div>
+            <div style="background:rgba(56,189,248,0.12); border-left:4px solid #38BDF8; padding:10px 12px; border-radius:8px;">
+                <b style="color:#FFFFFF;">3️⃣ 💰 Contas & Extrato:</b> Filtre seus lançamentos por período ou banco e dê 2 cliques na tabela editável para mudar categorias ou dar baixa.
+            </div>
+            <div style="background:rgba(245,158,11,0.12); border-left:4px solid #F59E0B; padding:10px 12px; border-radius:8px;">
+                <b style="color:#FFFFFF;">4️⃣ 📝 Lembretes & Anotações:</b> Anote contas e o <b>Dia de Vencimento (1 a 31)</b> + use o Caderno Livre para nunca esquecer nenhum pagamento (não altera o saldo).
+            </div>
+            <div style="background:rgba(236,72,153,0.12); border-left:4px solid #EC4899; padding:10px 12px; border-radius:8px;">
+                <b style="color:#FFFFFF;">5️⃣ 🔄 Faturas de Cartão:</b> Importe faturas em Excel (Itaú/Nubank) ou PDF (Santander) e descubra o melhor dia de compra do seu cartão.
+            </div>
+            <div style="background:rgba(139,92,246,0.12); border-left:4px solid #8B5CF6; padding:10px 12px; border-radius:8px;">
+                <b style="color:#FFFFFF;">6️⃣ 📊 Patrimônio & 🎯 Sonhos:</b> Registre seus investimentos/saldos bancários e crie Caixinhas de Sonhos para acompanhar quantos % faltam para sua meta!
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
 
     tab_manual, tab_ia, tab_csv = st.tabs([
         "📦 As 3 Caixinhas (50/30/20) & Categorias",
