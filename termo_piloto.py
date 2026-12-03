@@ -388,7 +388,7 @@ def gerar_pdf_termo_assinado(
     draw.text((W - MARGIN_X - lw_rod, H - FOOTER_H + 17), txt_dir_rod, fill=(208, 222, 224), font=f_rodape)
 
     buf = io.BytesIO()
-    img.save(buf, format="PDF", resolution=150.0, title=TITULO_TERMO_PILOTO, author="EconomyContY")
+    img.save(buf, format="PDF", resolution=150.0, title="Termo de Participacao e Uso - Teste Piloto EconomyContY", author="EconomyContY")
     return buf.getvalue()
 
 

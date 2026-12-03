@@ -588,7 +588,7 @@ if not st.session_state.usuario_logado:
         tab_login, tab_cadastro, tab_planos_login = st.tabs(["🔐 Entrar na Conta", "✨ Criar Nova Conta", "👑 Planos & Preços"])
         
         with tab_login:
-            identificador = st.text_input("Usuário ou E-mail", key="login_user", placeholder="ex: demo ou seu@email.com")
+            identificador = st.text_input("Usuário ou E-mail", key="login_user", placeholder="ex: seu.usuario ou seu@email.com")
             senha = st.text_input("Senha", type="password", key="login_pass", placeholder="••••••••")
             
             if st.button("ACESSAR PLATAFORMA", use_container_width=True):
@@ -622,13 +622,6 @@ if not st.session_state.usuario_logado:
                     <div style="font-size: 1.05rem;">📊</div>
                     <div style="font-size: 0.72rem; color: #ECC86A; font-weight: 700; margin-top: 3px;">Banco Central</div>
                     <div style="font-size: 0.65rem; color: #A3C9D0;">Dados Oficiais SGS</div>
-                </div>
-            </div>
-
-            <div class="notranslate" translate="no" style="background: rgba(8, 38, 46, 0.85); border: 1.5px solid rgba(212, 175, 55, 0.4); border-radius: 10px; padding: 12px 16px; font-size: 0.82rem; color: #E5EEF0; text-align: center; box-shadow: 0 4px 18px rgba(0,0,0,0.35);">
-                👑 <b style="color: #ECC86A;">Conta de Demonstração Rápida:</b><br>
-                <div style="margin-top: 5px;">
-                    Usuário: <code style="color: #041418; background: #ECC86A; padding: 2px 7px; border-radius: 5px; font-weight: 800; font-size: 0.85rem;">demo</code> &nbsp;|&nbsp; Senha: <code style="color: #041418; background: #ECC86A; padding: 2px 7px; border-radius: 5px; font-weight: 800; font-size: 0.85rem;">123456</code>
                 </div>
             </div>
 
@@ -807,27 +800,28 @@ if usuario_precisa_assinar_termo(user_id):
     </div>
     """, unsafe_allow_html=True)
 
-    # Renderiza todas as 9 cláusulas no mesmo visual elegante em cartão Marfim legível
-    html_clausulas = ""
+    # Renderiza todas as 9 cláusulas em cartão Marfim legível (usando st.html para nunca virar bloco de código Markdown)
+    partes_clausulas = []
     for tit_cl, txt_cl in termo_piloto.SECOES_TERMO_PILOTO:
-        html_clausulas += f"""
-        <div style="margin-bottom: 12px;">
-            <div style="font-weight: 800; color: #112D30; font-size: 0.90rem; margin-bottom: 2px;">{tit_cl}</div>
-            <div style="color: #1F2F33; font-size: 0.85rem; line-height: 1.48; text-align: justify;">{txt_cl}</div>
-        </div>
-        """
+        partes_clausulas.append(
+            f'<div style="margin-bottom: 12px;">'
+            f'<div style="font-weight: 800; color: #112D30; font-size: 0.92rem; margin-bottom: 3px;">{tit_cl}</div>'
+            f'<div style="color: #1F2F33; font-size: 0.87rem; line-height: 1.52; text-align: justify;">{txt_cl}</div>'
+            f'</div>'
+        )
+    html_clausulas = "".join(partes_clausulas)
 
-    st.markdown(f"""
-    <div style="background: #F7F4ED; border: 2px solid #C2A35C; border-radius: 14px; padding: 22px 26px; margin-bottom: 18px; max-height: 430px; overflow-y: auto; box-shadow: inset 0 2px 10px rgba(0,0,0,0.08);">
-        <div style="font-size: 1.05rem; font-weight: 900; color: #112D30; border-bottom: 2px solid #C2A35C; padding-bottom: 8px; margin-bottom: 14px;">
-            {termo_piloto.TITULO_TERMO_PILOTO}
-        </div>
-        {html_clausulas}
-        <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #D5CEBE; font-size: 0.78rem; color: #52676C;">
-            Emanuela Freires • EconomyContY • Termo resumido (1 página) • Validade jurídica: MP nº 2.200-2/2001 e Lei nº 14.063/2020.
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    st.html(
+        f'<div style="background: #F7F4ED; border: 2px solid #C2A35C; border-radius: 14px; padding: 24px 28px; margin-bottom: 18px; max-height: 440px; overflow-y: auto; box-shadow: 0 8px 24px rgba(0,0,0,0.25); font-family: Plus Jakarta Sans, Segoe UI, Arial, sans-serif;">'
+        f'<div style="font-size: 1.08rem; font-weight: 900; color: #112D30; border-bottom: 2px solid #C2A35C; padding-bottom: 8px; margin-bottom: 14px;">'
+        f'{termo_piloto.TITULO_TERMO_PILOTO}'
+        f'</div>'
+        f'{html_clausulas}'
+        f'<div style="margin-top: 14px; padding-top: 10px; border-top: 1px solid #D5CEBE; font-size: 0.78rem; color: #52676C;">'
+        f'Emanuela Freires • EconomyContY • Termo resumido (1 página) • Validade jurídica: MP nº 2.200-2/2001 e Lei nº 14.063/2020.'
+        f'</div>'
+        f'</div>'
+    )
 
     st.markdown("### ✍️ Assinatura Eletrônica do Participante")
     with st.form("form_assinatura_termo_piloto"):
