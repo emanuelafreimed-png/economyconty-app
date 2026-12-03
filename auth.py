@@ -3,7 +3,7 @@ import hashlib
 import os
 from datetime import datetime
 
-DB_NAME = "financas_comercial.db"
+DB_NAME = os.path.join(os.path.dirname(os.path.abspath(__file__)), "financas_comercial.db")
 
 TERMO_ACEITE_LGPD_TEXTO = """
 #### 📜 TERMO DE ACEITE, PRIVACIDADE DE DADOS (LGPD) E REGRAS DE USO — PROGRAMA DE TESTES (BETA)
@@ -54,6 +54,28 @@ def init_auth_db():
     cols_usr = [col[1] for col in c.fetchall()]
     if "aceite_termos_em" not in cols_usr:
         c.execute("ALTER TABLE usuarios ADD COLUMN aceite_termos_em TEXT")
+    if "exige_termo_piloto" not in cols_usr:
+        c.execute("ALTER TABLE usuarios ADD COLUMN exige_termo_piloto INTEGER DEFAULT 1")
+    if "termo_piloto_assinado" not in cols_usr:
+        c.execute("ALTER TABLE usuarios ADD COLUMN termo_piloto_assinado INTEGER DEFAULT 0")
+
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS assinaturas_termo (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            usuario TEXT NOT NULL,
+            nome_assinante TEXT NOT NULL,
+            cpf TEXT DEFAULT '',
+            email_participante TEXT DEFAULT '',
+            autoriza_gravacao INTEGER DEFAULT 1,
+            protocolo TEXT UNIQUE NOT NULL,
+            hash_sha256 TEXT NOT NULL,
+            assinado_em TEXT NOT NULL,
+            pdf_blob BLOB NOT NULL,
+            email_enviado INTEGER DEFAULT 0,
+            email_status TEXT DEFAULT ''
+        )
+    ''')
     
     # Criar um usuário demo padrão caso a tabela esteja vazia
     c.execute("SELECT COUNT(*) FROM usuarios")
@@ -61,9 +83,29 @@ def init_auth_db():
         senha_hash, salt = _gerar_hash("123456")
         agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         c.execute('''
-            INSERT INTO usuarios (usuario, email, nome, senha_hash, salt, plano, criado_em, aceite_termos_em)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO usuarios (usuario, email, nome, senha_hash, salt, plano, criado_em, aceite_termos_em, exige_termo_piloto, termo_piloto_assinado)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1)
         ''', ("demo", "demo@economyconty.com", "Usuário Demonstração", senha_hash, salt, "Premium", agora, agora))
+
+    # Garante que as contas administrativas/demo nunca fiquem bloqueadas pelo termo piloto
+    c.execute("UPDATE usuarios SET exige_termo_piloto = 0 WHERE usuario IN ('demo', 'emanuela')")
+
+    # Garante a criação das 4 participantes iniciais do Teste Piloto (dos termos anexados)
+    participantes_iniciais = [
+        ("karla.santana", "Karla Christian Gomes da Silva Santana", "piloto2026"),
+        ("edimere.rocha", "Edimere de Sousa Rocha", "piloto2026"),
+        ("elivania.oliveira", "Elivânia dos Santos Oliveira", "piloto2026"),
+        ("naldy.lopes", "Naldy Lopes", "piloto2026"),
+    ]
+    agora_pil = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for u_login, u_nome, u_senha in participantes_iniciais:
+        c.execute("SELECT id FROM usuarios WHERE usuario = ?", (u_login,))
+        if c.fetchone() is None:
+            s_hash, s_salt = _gerar_hash(u_senha)
+            c.execute('''
+                INSERT INTO usuarios (usuario, email, nome, senha_hash, salt, plano, criado_em, aceite_termos_em, exige_termo_piloto, termo_piloto_assinado)
+                VALUES (?, NULL, ?, ?, ?, 'Teste Piloto', ?, '', 1, 0)
+            ''', (u_login, u_nome, s_hash, s_salt, agora_pil))
         
     conn.commit()
     conn.close()
@@ -159,7 +201,8 @@ def listar_usuarios_cadastrados():
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
     c.execute("""
-        SELECT id, usuario, COALESCE(email, ''), nome, plano, COALESCE(criado_em, ''), COALESCE(aceite_termos_em, '')
+        SELECT id, usuario, COALESCE(email, ''), nome, plano, COALESCE(criado_em, ''),
+               COALESCE(aceite_termos_em, ''), COALESCE(exige_termo_piloto, 1), COALESCE(termo_piloto_assinado, 0)
         FROM usuarios
         ORDER BY id DESC
     """)
@@ -174,9 +217,178 @@ def listar_usuarios_cadastrados():
             "nome": r[3],
             "plano": r[4],
             "criado_em": r[5],
-            "aceite_termos_em": r[6]
+            "aceite_termos_em": r[6],
+            "exige_termo_piloto": int(r[7]),
+            "termo_piloto_assinado": int(r[8]),
         })
     return resultado
+
+
+def obter_dados_usuario(user_id):
+    init_auth_db()
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("""
+        SELECT id, usuario, COALESCE(email, ''), nome, plano,
+               COALESCE(exige_termo_piloto, 1), COALESCE(termo_piloto_assinado, 0)
+        FROM usuarios
+        WHERE id = ?
+    """, (int(user_id),))
+    r = c.fetchone()
+    conn.close()
+    if not r:
+        return None
+    return {
+        "id": r[0],
+        "usuario": r[1],
+        "email": r[2],
+        "nome": r[3],
+        "plano": r[4],
+        "exige_termo_piloto": int(r[5]),
+        "termo_piloto_assinado": int(r[6]),
+    }
+
+
+def usuario_precisa_assinar_termo(user_id) -> bool:
+    dados = obter_dados_usuario(user_id)
+    if not dados:
+        return False
+    if dados["usuario"] in ("demo", "emanuela"):
+        return False
+    return bool(dados["exige_termo_piloto"] == 1 and dados["termo_piloto_assinado"] == 0)
+
+
+def cadastrar_participante_piloto(usuario, nome, senha, email=""):
+    init_auth_db()
+    usuario = usuario.strip().lower()
+    email_clean = email.strip().lower() if email and email.strip() else None
+    nome_clean = nome.strip()
+    if len(usuario) < 3:
+        return False, "O usuário de login deve ter pelo menos 3 caracteres.", None
+    if len(senha) < 6:
+        return False, "A senha inicial deve ter pelo menos 6 caracteres.", None
+    senha_hash, salt = _gerar_hash(senha)
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        c.execute('''
+            INSERT INTO usuarios (usuario, email, nome, senha_hash, salt, plano, criado_em, aceite_termos_em, exige_termo_piloto, termo_piloto_assinado)
+            VALUES (?, ?, ?, ?, ?, 'Teste Piloto', ?, '', 1, 0)
+        ''', (usuario, email_clean, nome_clean, senha_hash, salt, agora))
+        uid = c.lastrowid
+        conn.commit()
+        return True, f"✅ Acesso criado para {nome_clean} (@{usuario})! No 1º login o Termo Piloto aparecerá automaticamente para assinatura.", uid
+    except sqlite3.IntegrityError as e:
+        if "email" in str(e).lower():
+            return False, "Este e-mail já está cadastrado.", None
+        return False, "Este nome de usuário já está em uso.", None
+    finally:
+        conn.close()
+
+
+def registrar_assinatura_termo(
+    user_id,
+    usuario,
+    nome_assinante,
+    cpf,
+    email_participante,
+    autoriza_gravacao,
+    protocolo,
+    hash_sha256,
+    assinado_em,
+    pdf_bytes,
+    email_enviado=False,
+    email_status=""
+):
+    init_auth_db()
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute('''
+        INSERT INTO assinaturas_termo (
+            user_id, usuario, nome_assinante, cpf, email_participante,
+            autoriza_gravacao, protocolo, hash_sha256, assinado_em,
+            pdf_blob, email_enviado, email_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (
+        int(user_id), str(usuario).strip().lower(), str(nome_assinante).strip(),
+        str(cpf or "").strip(), str(email_participante or "").strip().lower(),
+        1 if autoriza_gravacao else 0, str(protocolo), str(hash_sha256),
+        str(assinado_em), sqlite3.Binary(pdf_bytes),
+        1 if email_enviado else 0, str(email_status or "")
+    ))
+    assinatura_id = c.lastrowid
+    # Atualiza o usuário marcando termo assinado e gravando o e-mail caso estivesse vazio
+    c.execute("UPDATE usuarios SET termo_piloto_assinado = 1, aceite_termos_em = ? WHERE id = ?", (str(assinado_em), int(user_id)))
+    if email_participante and "@" in email_participante:
+        try:
+            c.execute("UPDATE usuarios SET email = ? WHERE id = ? AND (email IS NULL OR email = '')", (email_participante.strip().lower(), int(user_id)))
+        except sqlite3.IntegrityError:
+            pass
+    conn.commit()
+    conn.close()
+    return assinatura_id
+
+
+def obter_assinatura_usuario(user_id):
+    init_auth_db()
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute('''
+        SELECT id, user_id, usuario, nome_assinante, cpf, email_participante,
+               autoriza_gravacao, protocolo, hash_sha256, assinado_em,
+               pdf_blob, email_enviado, email_status
+        FROM assinaturas_termo
+        WHERE user_id = ?
+        ORDER BY id DESC
+        LIMIT 1
+    ''', (int(user_id),))
+    r = c.fetchone()
+    conn.close()
+    if not r:
+        return None
+    return {
+        "id": r[0], "user_id": r[1], "usuario": r[2], "nome_assinante": r[3],
+        "cpf": r[4], "email_participante": r[5], "autoriza_gravacao": bool(r[6]),
+        "protocolo": r[7], "hash_sha256": r[8], "assinado_em": r[9],
+        "pdf_blob": bytes(r[10]), "email_enviado": bool(r[11]), "email_status": r[12],
+    }
+
+
+def listar_assinaturas_termo():
+    init_auth_db()
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute('''
+        SELECT id, user_id, usuario, nome_assinante, cpf, email_participante,
+               autoriza_gravacao, protocolo, hash_sha256, assinado_em,
+               pdf_blob, email_enviado, email_status
+        FROM assinaturas_termo
+        ORDER BY id DESC
+    ''')
+    rows = c.fetchall()
+    conn.close()
+    lista = []
+    for r in rows:
+        lista.append({
+            "id": r[0], "user_id": r[1], "usuario": r[2], "nome_assinante": r[3],
+            "cpf": r[4], "email_participante": r[5], "autoriza_gravacao": bool(r[6]),
+            "protocolo": r[7], "hash_sha256": r[8], "assinado_em": r[9],
+            "pdf_blob": bytes(r[10]), "email_enviado": bool(r[11]), "email_status": r[12],
+        })
+    return lista
+
+
+def atualizar_status_email_termo(assinatura_id, email_enviado: bool, email_status: str):
+    init_auth_db()
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE assinaturas_termo SET email_enviado = ?, email_status = ? WHERE id = ?",
+        (1 if email_enviado else 0, str(email_status or ""), int(assinatura_id))
+    )
+    conn.commit()
+    conn.close()
 
 
 def gerar_html_email_boas_vindas(

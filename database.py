@@ -980,6 +980,59 @@ def init_anotacoes_db():
             atualizado_em TEXT
         )
     ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS config_comercial (
+            chave TEXT PRIMARY KEY,
+            valor TEXT DEFAULT ''
+        )
+    ''')
+    conn.commit()
+    conn.close()
+
+
+CONFIG_COMERCIAL_PADRAO = {
+    "preco_mensal": "R$ 24,90",
+    "preco_anual_de": "R$ 197,00",
+    "preco_anual_por": "R$ 97,00",
+    "parcela_anual": "12x de R$ 9,74",
+    "preco_vip_de": "R$ 497,00",
+    "preco_vip_por": "R$ 297,00",
+    "parcela_vip": "12x de R$ 29,82",
+    "whatsapp_comercial": "5562999999999",
+    "link_checkout_mensal": "",
+    "link_checkout_anual": "",
+    "link_checkout_vip": "",
+    "email_destino_termos": "emanuelakassia@hotmail.com",
+    "smtp_remetente": "",
+    "smtp_senha_app": "",
+    "smtp_servidor": "smtp.gmail.com",
+    "smtp_porta": "587",
+}
+
+
+def obter_config_comercial() -> dict:
+    init_anotacoes_db()
+    conn = sqlite3.connect(DB_NAME)
+    cursor = conn.cursor()
+    cursor.execute("SELECT chave, valor FROM config_comercial")
+    salvos = dict(cursor.fetchall())
+    conn.close()
+    cfg = dict(CONFIG_COMERCIAL_PADRAO)
+    for k, v in salvos.items():
+        if v is not None and str(v).strip() != "":
+            cfg[k] = str(v).strip()
+    return cfg
+
+
+def salvar_config_comercial(novos_dados: dict):
+    init_anotacoes_db()
+    conn = sqlite3.connect(DB_NAME)
+    cursor = conn.cursor()
+    for k, v in novos_dados.items():
+        cursor.execute(
+            "INSERT INTO config_comercial (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+            (str(k), str(v or "").strip())
+        )
     conn.commit()
     conn.close()
 

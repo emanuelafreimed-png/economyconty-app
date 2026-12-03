@@ -4,19 +4,32 @@ import plotly.express as px
 import plotly.graph_objects as go
 from datetime import datetime, date
 import os
+import importlib
+import database
+import auth
+import termo_piloto
+try:
+    importlib.reload(database)
+    importlib.reload(auth)
+    importlib.reload(termo_piloto)
+except Exception:
+    pass
 
 from auth import (
     init_auth_db, verificar_credenciais, cadastrar_usuario, alterar_senha,
     TERMO_ACEITE_LGPD_TEXTO, listar_usuarios_cadastrados,
     gerar_html_email_boas_vindas, gerar_texto_whatsapp_boas_vindas,
-    enviar_email_boas_vindas_smtp
+    enviar_email_boas_vindas_smtp, obter_dados_usuario, usuario_precisa_assinar_termo,
+    cadastrar_participante_piloto, registrar_assinatura_termo,
+    obter_assinatura_usuario, listar_assinaturas_termo, atualizar_status_email_termo
 )
 from database import (
     init_db, adicionar_lancamento, excluir_lancamento, 
     carregar_lancamentos, obter_resumo_kpis, processar_e_importar_csv,
     SUBCATEGORIAS_DESPESAS, SUBCATEGORIAS_RECEITAS, TODAS_SUBCATEGORIAS,
     MAPA_SUBCATEGORIA_503020, inferir_subcategoria_icone,
-    ICONES_SONHOS, listar_sonhos, criar_sonho, aportar_sonho, excluir_sonho
+    ICONES_SONHOS, listar_sonhos, criar_sonho, aportar_sonho, excluir_sonho,
+    obter_config_comercial, salvar_config_comercial
 )
 from ai_scanner import extrair_dados_recibo_ia
 
@@ -572,7 +585,7 @@ if not st.session_state.usuario_logado:
         </div>
         """)
         
-        tab_login, tab_cadastro = st.tabs(["🔐 Entrar na Conta", "✨ Criar Nova Conta"])
+        tab_login, tab_cadastro, tab_planos_login = st.tabs(["🔐 Entrar na Conta", "✨ Criar Nova Conta", "👑 Planos & Preços"])
         
         with tab_login:
             identificador = st.text_input("Usuário ou E-mail", key="login_user", placeholder="ex: demo ou seu@email.com")
@@ -666,6 +679,63 @@ if not st.session_state.usuario_logado:
                         )
                     else:
                         st.error(msg)
+
+        with tab_planos_login:
+            from database import obter_config_comercial as _obter_cfg_login
+            _cfg_l = _obter_cfg_login()
+            _wpp_num_l = "".join(c for c in _cfg_l.get("whatsapp_comercial", "") if c.isdigit()) or "5562999999999"
+            _url_mensal_l = _cfg_l.get("link_checkout_mensal") or f"https://wa.me/{_wpp_num_l}?text=Ol%C3%A1%20Emanuela!%20Quero%20assinar%20o%20Plano%20Mensal%20do%20EconomyContY"
+            _url_anual_l = _cfg_l.get("link_checkout_anual") or f"https://wa.me/{_wpp_num_l}?text=Ol%C3%A1%20Emanuela!%20Quero%20garantir%20a%20Oferta%20de%20Lan%C3%A7amento%20Anual%20({(_cfg_l['preco_anual_por'])})%20do%20EconomyContY"
+            _url_vip_l = _cfg_l.get("link_checkout_vip") or f"https://wa.me/{_wpp_num_l}?text=Ol%C3%A1%20Emanuela!%20Quero%20o%20Plano%20VIP%20(App%20%2B%20Consultoria%20Financeira%20e%20IRPF)"
+
+            st.markdown(f"""
+            <div class="notranslate" translate="no" style="display:flex; flex-direction:column; gap:10px; margin-top:4px;">
+                <div style="background: rgba(14, 54, 70, 0.70); border: 1px solid rgba(255,255,255,0.16); border-left: 4px solid #38BDF8; border-radius: 12px; padding: 11px 14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-weight:800; color:#FFFFFF; font-size:0.95rem;">📅 1. Plano App Mensal</span>
+                        <span style="font-weight:800; color:#38BDF8; font-size:1.05rem;">{_cfg_l['preco_mensal']}/mês</span>
+                    </div>
+                    <div style="font-size:0.78rem; color:#CBD5E1; margin-top:3px;">
+                        Acesso completo às 3 Caixinhas 50/30/20, Scanner IA, Faturas, Lembretes e Patrimônio (sem fidelidade).
+                    </div>
+                </div>
+                <div style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(14, 54, 70, 0.90) 100%); border: 2px solid #10B981; border-radius: 12px; padding: 12px 14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-weight:800; color:#FFFFFF; font-size:0.98rem;">🔥 2. Plano App Anual (Oferta Lançamento)</span>
+                        <span style="background:#10B981; color:#041418; font-weight:800; font-size:0.68rem; padding:2px 8px; border-radius:999px;">MAIS ESCOLHIDO</span>
+                    </div>
+                    <div style="margin-top:4px;">
+                        <span style="text-decoration:line-through; color:#94A3B8; font-size:0.80rem;">De {_cfg_l['preco_anual_de']}</span>
+                        <span style="font-weight:900; color:#FFDE7A; font-size:1.20rem; margin-left:6px;">Por {_cfg_l['preco_anual_por']}/ano</span>
+                        <span style="color:#E2EEF0; font-size:0.76rem;"> ({_cfg_l['parcela_anual']})</span>
+                    </div>
+                    <div style="font-size:0.78rem; color:#E2EEF0; margin-top:3px;">
+                        App completo o ano inteiro + <b>Simulador de IRPF (Saúde/Educação/INSS)</b> + Consultora IA Manu.
+                    </div>
+                </div>
+                <div style="background: linear-gradient(135deg, rgba(212, 175, 55, 0.22) 0%, rgba(14, 54, 70, 0.92) 100%); border: 2px solid #D4AF37; border-radius: 12px; padding: 12px 14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-weight:800; color:#FFDE7A; font-size:0.98rem;">👑 3. VIP: App Anual + Consultoria & IRPF</span>
+                        <span style="background:#D4AF37; color:#041418; font-weight:800; font-size:0.68rem; padding:2px 8px; border-radius:999px;">COM MENTORIA</span>
+                    </div>
+                    <div style="margin-top:4px;">
+                        <span style="text-decoration:line-through; color:#94A3B8; font-size:0.80rem;">De {_cfg_l['preco_vip_de']}</span>
+                        <span style="font-weight:900; color:#FFFFFF; font-size:1.20rem; margin-left:6px;">Por {_cfg_l['preco_vip_por']}/ano</span>
+                        <span style="color:#FFDE7A; font-size:0.76rem;"> ({_cfg_l['parcela_vip']})</span>
+                    </div>
+                    <div style="font-size:0.78rem; color:#E2EEF0; margin-top:3px;">
+                        1 Ano de App + <b>Setup Assistido de Extratos/Faturas</b> + <b>Sessão de Diagnóstico Financeiro 50/30/20 & Planejamento IRPF com Emanuela Freires</b>.
+                    </div>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+            st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+            cp_l1, cp_l2 = st.columns(2)
+            with cp_l1:
+                st.link_button(f"🔥 Assinar Anual ({_cfg_l['preco_anual_por']})", _url_anual_l, use_container_width=True, type="primary")
+            with cp_l2:
+                st.link_button(f"👑 Quero VIP + Consultoria", _url_vip_l, use_container_width=True)
+            st.link_button(f"📅 Assinar Plano Mensal ({_cfg_l['preco_mensal']}/mês)", _url_mensal_l, use_container_width=True)
                         
     st.stop()
 
@@ -674,6 +744,216 @@ if not st.session_state.usuario_logado:
 # ==============================================================================
 user_id = st.session_state.user_id
 nome_usuario = st.session_state.nome_usuario
+_dados_usr_atual = obter_dados_usuario(user_id) or {"usuario": "", "email": "", "nome": nome_usuario}
+
+# ------------------------------------------------------------------------------
+# GATE DE ASSINATURA ELETRÔNICA DO TERMO DO TESTE PILOTO (SEM PRECISAR DE GOV.BR)
+# ------------------------------------------------------------------------------
+if st.session_state.get("termo_recem_assinado_info"):
+    _info_rec = st.session_state["termo_recem_assinado_info"]
+    st.markdown(f"""
+    <div style="max-width: 820px; margin: 18px auto 14px auto; background: linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(14, 54, 70, 0.96) 100%); border: 2px solid #10B981; border-radius: 18px; padding: 26px 28px; box-shadow: 0 16px 38px rgba(0,0,0,0.45);">
+        <div style="font-size: 0.78rem; color: #34D399; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;">
+            ✅ ASSINATURA ELETRÔNICA CONFIRMADA • ECONOMYCONTY
+        </div>
+        <h2 style="margin: 6px 0 8px 0; color: #FFFFFF; font-size: 1.7rem;">
+            Obrigada, {_info_rec['nome_assinante']}! Seu acesso ao Teste Piloto está liberado!
+        </h2>
+        <p style="color: #E2EEF0; font-size: 0.92rem; line-height: 1.55; margin-bottom: 12px;">
+            Seu <b>Termo de Participação e Uso — Teste Piloto EconomyContY</b> foi assinado eletronicamente e registrado com validade jurídica (<b>Protocolo:</b> <code>{_info_rec['protocolo']}</code> • <b>Data/Hora:</b> {_info_rec['assinado_em']}).
+        </p>
+        <div style="background: rgba(0,0,0,0.28); border-radius: 10px; padding: 10px 14px; font-size: 0.82rem; color: #FFDE7A;">
+            📧 <b>Envio do Documento:</b> {_info_rec['email_msg']}
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    c_ok1, c_ok2, c_ok3 = st.columns([0.6, 1.4, 1.4])
+    with c_ok2:
+        st.download_button(
+            label="📥 Baixar Minha Cópia do Termo Assinado (PDF)",
+            data=_info_rec["pdf_bytes"],
+            file_name=_info_rec["nome_arquivo"],
+            mime="application/pdf",
+            use_container_width=True,
+            key="btn_dl_termo_recem_assinado"
+        )
+    with c_ok3:
+        if st.button("🚀 ENTRAR NO ECONOMYCONTY AGORA", type="primary", use_container_width=True, key="btn_entrar_pos_termo"):
+            st.session_state.pop("termo_recem_assinado_info", None)
+            st.session_state["nav_menu_comercial"] = "✍️ Lançamentos"
+            st.rerun()
+    st.stop()
+
+if usuario_precisa_assinar_termo(user_id):
+    st.markdown(f"""
+    <div style="background: linear-gradient(135deg, #112D30 0%, #0A2229 100%); border: 1.5px solid #C2A35C; border-radius: 16px; padding: 22px 26px; margin-bottom: 16px; box-shadow: 0 12px 30px rgba(0,0,0,0.4);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+                <div style="font-size: 0.76rem; color: #C2A35C; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;">
+                    ECONOMY CONTY • ASSINATURA ELETRÔNICA NO APLICATIVO (SEM GOV.BR)
+                </div>
+                <h1 style="margin: 4px 0 0 0; font-size: 1.65rem; font-weight: 800; color: #FFFFFF;">
+                    📜 {termo_piloto.TITULO_TERMO_PILOTO}
+                </h1>
+            </div>
+            <span style="background: rgba(16,185,129,0.20); border: 1px solid #10B981; color: #34D399; padding: 5px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;">
+                👤 Participante: {nome_usuario}
+            </span>
+        </div>
+        <div style="margin-top: 10px; font-size: 0.88rem; color: #D7E6E9;">
+            Olá, <b>{nome_usuario.split()[0]}</b>! Para facilitar sua participação, <b>você não precisa assinar pelo GOV.BR</b>. Basta ler o termo abaixo, marcar o aceite e confirmar sua assinatura eletrônica aqui mesmo — o PDF assinado é gerado automaticamente e enviado para a equipe da <b>Emanuela Freires</b>.
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # Renderiza todas as 9 cláusulas no mesmo visual elegante em cartão Marfim legível
+    html_clausulas = ""
+    for tit_cl, txt_cl in termo_piloto.SECOES_TERMO_PILOTO:
+        html_clausulas += f"""
+        <div style="margin-bottom: 12px;">
+            <div style="font-weight: 800; color: #112D30; font-size: 0.90rem; margin-bottom: 2px;">{tit_cl}</div>
+            <div style="color: #1F2F33; font-size: 0.85rem; line-height: 1.48; text-align: justify;">{txt_cl}</div>
+        </div>
+        """
+
+    st.markdown(f"""
+    <div style="background: #F7F4ED; border: 2px solid #C2A35C; border-radius: 14px; padding: 22px 26px; margin-bottom: 18px; max-height: 430px; overflow-y: auto; box-shadow: inset 0 2px 10px rgba(0,0,0,0.08);">
+        <div style="font-size: 1.05rem; font-weight: 900; color: #112D30; border-bottom: 2px solid #C2A35C; padding-bottom: 8px; margin-bottom: 14px;">
+            {termo_piloto.TITULO_TERMO_PILOTO}
+        </div>
+        {html_clausulas}
+        <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #D5CEBE; font-size: 0.78rem; color: #52676C;">
+            Emanuela Freires • EconomyContY • Termo resumido (1 página) • Validade jurídica: MP nº 2.200-2/2001 e Lei nº 14.063/2020.
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown("### ✍️ Assinatura Eletrônica do Participante")
+    with st.form("form_assinatura_termo_piloto"):
+        chk_gravacao = st.checkbox(
+            f"🎥 [Seção 3.1 — Opcional] {termo_piloto.TEXTO_AUTORIZACAO_GRAVACAO}",
+            value=True,
+            help="Você pode marcar ou desmarcar esta opção sem qualquer prejuízo à sua participação ou à consultoria."
+        )
+        chk_aceite_piloto = st.checkbox(
+            f"✅ [Obrigatório] {termo_piloto.TEXTO_ACEITE_OBRIGATORIO}",
+            value=False
+        )
+
+        st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
+        col_as1, col_as2, col_as3 = st.columns([1.4, 1.0, 1.2])
+        with col_as1:
+            nome_ass_in = st.text_input("Nome Completo do Participante *", value=nome_usuario)
+        with col_as2:
+            cpf_ass_in = st.text_input("CPF (para constar no documento) *", placeholder="Ex: 000.000.000-00")
+        with col_as3:
+            email_ass_in = st.text_input(
+                "Seu E-mail (receber cópia do PDF)",
+                value=_dados_usr_atual.get("email", ""),
+                placeholder="seuemail@exemplo.com"
+            )
+
+        assinatura_digitada = st.text_input(
+            "✍️ Assinatura Eletrônica (digite seu nome completo abaixo para assinar) *",
+            placeholder=f"Digite: {nome_usuario}"
+        )
+
+        col_btn_ass1, col_btn_ass2 = st.columns([2.2, 0.8])
+        with col_btn_ass1:
+            submit_assinar = st.form_submit_button("✍️ ASSINAR TERMO ELETRONICAMENTE E LIBERAR MEU ACESSO", type="primary", use_container_width=True)
+        with col_btn_ass2:
+            submit_sair = st.form_submit_button("🚪 Sair da Conta", use_container_width=True)
+
+        if submit_sair:
+            st.session_state.usuario_logado = False
+            st.session_state.user_id = None
+            st.session_state.nome_usuario = ""
+            st.rerun()
+
+        if submit_assinar:
+            cpf_limpo = "".join(c for c in cpf_ass_in if c.isdigit())
+            if not chk_aceite_piloto:
+                st.error("⚠️ Para prosseguir, marque a caixa obrigatória de ACEITE do Termo de Participação e Uso.")
+            elif len(nome_ass_in.strip()) < 5:
+                st.error("⚠️ Informe seu nome completo.")
+            elif len(cpf_limpo) != 11:
+                st.error("⚠️ Informe um CPF válido com 11 dígitos (somente números ou no formato 000.000.000-00).")
+            elif len(assinatura_digitada.strip()) < 4:
+                st.error("⚠️ Digite seu nome no campo 'Assinatura Eletrônica' para confirmar a assinatura.")
+            else:
+                cpf_formatado = f"{cpf_limpo[:3]}.{cpf_limpo[3:6]}.{cpf_limpo[6:9]}-{cpf_limpo[9:]}"
+                agora_dt = datetime.now()
+                agora_iso = agora_dt.strftime("%Y-%m-%d %H:%M:%S")
+                agora_br = agora_dt.strftime("%d/%m/%Y %H:%M:%S")
+                prot_termo, hash_termo = termo_piloto.gerar_protocolo_e_hash(
+                    nome_assinante=nome_ass_in.strip(),
+                    usuario=_dados_usr_atual.get("usuario", ""),
+                    cpf=cpf_formatado,
+                    email_participante=email_ass_in.strip(),
+                    autoriza_gravacao=chk_gravacao,
+                    assinado_em_iso=agora_iso,
+                )
+                pdf_bytes = termo_piloto.gerar_pdf_termo_assinado(
+                    nome_assinante=nome_ass_in.strip(),
+                    usuario=_dados_usr_atual.get("usuario", ""),
+                    cpf=cpf_formatado,
+                    email_participante=email_ass_in.strip(),
+                    autoriza_gravacao=chk_gravacao,
+                    protocolo=prot_termo,
+                    hash_sha256=hash_termo,
+                    assinado_em_dt=agora_dt,
+                    base_dir=os.path.dirname(os.path.abspath(__file__)),
+                )
+
+                # Envia automaticamente o PDF assinado para o e-mail da Emanuela (e cópia ao participante)
+                cfg_smtp_bd = obter_config_comercial()
+                st_sec_obj = None
+                try:
+                    st_sec_obj = st.secrets
+                except Exception:
+                    st_sec_obj = None
+                smtp_cfg = termo_piloto.obter_credenciais_smtp_termos(cfg_banco=cfg_smtp_bd, st_secrets=st_sec_obj)
+                enviado_ok, msg_email_env = termo_piloto.enviar_termo_assinado_email(
+                    pdf_bytes=pdf_bytes,
+                    nome_assinante=nome_ass_in.strip(),
+                    usuario=_dados_usr_atual.get("usuario", ""),
+                    cpf=cpf_formatado,
+                    email_participante=email_ass_in.strip(),
+                    autoriza_gravacao=chk_gravacao,
+                    protocolo=prot_termo,
+                    hash_sha256=hash_termo,
+                    assinado_em_str=agora_br,
+                    smtp_cfg=smtp_cfg,
+                )
+
+                registrar_assinatura_termo(
+                    user_id=user_id,
+                    usuario=_dados_usr_atual.get("usuario", ""),
+                    nome_assinante=nome_ass_in.strip(),
+                    cpf=cpf_formatado,
+                    email_participante=email_ass_in.strip(),
+                    autoriza_gravacao=chk_gravacao,
+                    protocolo=prot_termo,
+                    hash_sha256=hash_termo,
+                    assinado_em=agora_iso,
+                    pdf_bytes=pdf_bytes,
+                    email_enviado=enviado_ok,
+                    email_status=msg_email_env,
+                )
+
+                nome_arq_limpo = "".join(c if c.isalnum() else "_" for c in nome_ass_in.strip()).strip("_")[:40] or "participante"
+                st.session_state["termo_recem_assinado_info"] = {
+                    "nome_assinante": nome_ass_in.strip(),
+                    "protocolo": prot_termo,
+                    "assinado_em": agora_br,
+                    "pdf_bytes": pdf_bytes,
+                    "nome_arquivo": f"Termo_Piloto_EconomyContY_{nome_arq_limpo}_{prot_termo}.pdf",
+                    "email_msg": msg_email_env if enviado_ok else "Documento assinado e arquivado com sucesso na plataforma da Emanuela Freires (você já pode baixar sua cópia em PDF abaixo).",
+                }
+                st.rerun()
+
+    st.stop()
 
 # Barra Lateral Estilo App Mobile (Referência de Mercado: Perfil + Saldo no Topo + Menu 1 Clique)
 if "nav_menu_comercial" not in st.session_state:
@@ -809,6 +1089,7 @@ with st.sidebar:
         ("🔄  Pagamentos & Faturas", "💳 Faturas de Cartão"),
         ("📊  Meu Patrimônio", "💼 Meu Patrimônio"),
         ("🎯  Sonhos & Caixinhas", "🎯 Sonhos & Caixinhas"),
+        ("👑  Planos & Consultoria VIP", "👑 Planos & Consultoria"),
         ("📖  Guia: Como Usar o App", "📖 Guia de Como Usar"),
         ("⚙️  Configurações", "⚙️ Minha Conta"),
     ]
@@ -876,15 +1157,16 @@ user_id = st.session_state.user_id
 nome_usuario = st.session_state.nome_usuario
 
 # --- BARRA DE ACESSO RÁPIDO NO TOPO DA TELA (FACILITA O ACESSO MESMO COM O MENU LATERAL FECHADO) ---
-cols_top_nav = st.columns([1.15, 0.95, 1.0, 1.1, 1.0, 1.05, 1.0, 0.95, 0.85])
+cols_top_nav = st.columns([1.1, 0.9, 0.95, 1.1, 0.95, 1.15, 0.95, 0.95, 0.85, 0.9])
 ATALHOS_TOPO = [
-    ("✍️ 3 Caixinhas", "✍️ Lançamentos"),
+    ("✍️ Caixinhas", "✍️ Lançamentos"),
     ("🪙 Painel", "🏠 Painel Principal"),
     ("💰 Extrato", "📊 Extrato e Alertas"),
     ("📝 Lembretes", "📝 Lembretes & Anotações"),
     ("🔄 Faturas", "💳 Faturas de Cartão"),
     ("📊 Patrimônio", "💼 Meu Patrimônio"),
     ("🎯 Sonhos", "🎯 Sonhos & Caixinhas"),
+    ("👑 Planos", "👑 Planos & Consultoria"),
     ("📖 Guia", "📖 Guia de Como Usar"),
     ("⚙️ Config.", "⚙️ Minha Conta"),
 ]
@@ -1264,6 +1546,158 @@ elif "Guia" in menu:
                     st.rerun()
         st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
 
+elif "Planos" in menu or "Consultoria" in menu:
+    import database as _db_planos
+    importlib.reload(_db_planos)
+    cfg_p = _db_planos.obter_config_comercial()
+    wpp_digits = "".join(c for c in cfg_p.get("whatsapp_comercial", "") if c.isdigit()) or "5562999999999"
+
+    url_mensal = cfg_p.get("link_checkout_mensal") or f"https://wa.me/{wpp_digits}?text=Ol%C3%A1%20Emanuela!%20Quero%20assinar%20o%20Plano%20Mensal%20({cfg_p['preco_mensal']})%20do%20EconomyContY."
+    url_anual = cfg_p.get("link_checkout_anual") or f"https://wa.me/{wpp_digits}?text=Ol%C3%A1%20Emanuela!%20Quero%20garantir%20a%20Oferta%20de%20Lan%C3%A7amento%20do%20Plano%20Anual%20({cfg_p['preco_anual_por']})%20do%20EconomyContY."
+    url_vip = cfg_p.get("link_checkout_vip") or f"https://wa.me/{wpp_digits}?text=Ol%C3%A1%20Emanuela!%20Quero%20contratar%20o%20Plano%20VIP%20(App%20EconomyContY%20%2B%20Consultoria%20Financeira%2050/30/20%20e%20IRPF)."
+    url_duvidas = f"https://wa.me/{wpp_digits}?text=Ol%C3%A1%20Emanuela!%20Estou%20testando%20o%20EconomyContY%20e%20gostaria%20de%20tirar%20uma%20d%C3%BAvida%20sobre%20os%20planos."
+
+    st.markdown("""
+    <div style="margin-bottom: 1.2rem; padding-bottom: 0.8rem; border-bottom: 1px solid rgba(212, 175, 55, 0.25);">
+        <h1 style="margin: 0; font-size: 2.05rem; font-weight: 800; background: linear-gradient(90deg, #F9FAFB, #FFDE7A); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+            👑 Planos de Assinatura & Consultoria Financeira VIP
+        </h1>
+        <p style="margin: 4px 0 0 0; color: #CBD5E1; font-size: 0.94rem;">
+            Escolha entre usar o aplicativo no seu ritmo ou contar com o acompanhamento especializado da <b>Emanuela Freires</b> para organizar suas 3 Caixinhas e seu IRPF
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    col_pl1, col_pl2, col_pl3 = st.columns(3, gap="medium")
+
+    with col_pl1:
+        st.markdown(f"""
+        <div style="background: rgba(14, 54, 70, 0.65); border: 1px solid rgba(255, 255, 255, 0.16); border-top: 4px solid #38BDF8; border-radius: 18px; padding: 22px 20px; min-height: 430px; display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+                <span style="background: rgba(56, 189, 248, 0.18); color: #38BDF8; font-size: 0.72rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; letter-spacing: 0.5px;">
+                    FLEXIBILIDADE MENSAL
+                </span>
+                <div style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF; margin-top: 10px;">
+                    📅 Plano App Mensal
+                </div>
+                <div style="font-size: 0.82rem; color: #94A3B8; margin-top: 2px;">
+                    Para quem prefere renovar mês a mês sem fidelidade
+                </div>
+                <div style="margin: 18px 0 14px 0; padding: 12px 0; border-top: 1px solid rgba(255,255,255,0.1); border-bottom: 1px solid rgba(255,255,255,0.1);">
+                    <div style="font-size: 2.0rem; font-weight: 900; color: #FFFFFF; line-height: 1.1;">
+                        {cfg_p['preco_mensal']}<span style="font-size: 0.9rem; font-weight: 500; color: #94A3B8;">/mês</span>
+                    </div>
+                    <div style="font-size: 0.78rem; color: #38BDF8; margin-top: 4px; font-weight: 600;">
+                        Cancele quando quiser
+                    </div>
+                </div>
+                <div style="font-size: 0.84rem; color: #E2EEF0; line-height: 1.65;">
+                    ✅ <b>Método Visual das 3 Caixinhas</b> (50/30/20)<br>
+                    ✅ <b>Lançamento em 1 Clique</b> + Termômetro<br>
+                    ✅ <b>Importador de Faturas</b> (Excel & PDF)<br>
+                    ✅ <b>Importador de Extratos CSV</b><br>
+                    ✅ <b>Bloco de Lembretes</b> & Post-it Livre<br>
+                    ✅ <b>Gestão de Patrimônio</b> & Sonhos<br>
+                    ✅ <b>Scanner de Cupons com IA</b>
+                </div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+        st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+        st.link_button(f"📅 Assinar Plano Mensal ({cfg_p['preco_mensal']})", url_mensal, use_container_width=True)
+
+    with col_pl2:
+        st.markdown(f"""
+        <div style="background: linear-gradient(160deg, rgba(16, 185, 129, 0.22) 0%, rgba(14, 54, 70, 0.95) 100%); border: 2px solid #10B981; border-top: 6px solid #10B981; border-radius: 18px; padding: 22px 20px; min-height: 430px; box-shadow: 0 12px 32px rgba(16, 185, 129, 0.20); display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span style="background: #10B981; color: #041418; font-size: 0.72rem; font-weight: 900; padding: 3px 10px; border-radius: 999px; letter-spacing: 0.5px;">
+                        🔥 OFERTA DE LANÇAMENTO
+                    </span>
+                    <span style="color: #FFDE7A; font-size: 0.75rem; font-weight: 800;">⭐ Mais Escolhido</span>
+                </div>
+                <div style="font-size: 1.28rem; font-weight: 800; color: #FFFFFF; margin-top: 10px;">
+                    🚀 Plano App Anual
+                </div>
+                <div style="font-size: 0.82rem; color: #CBD5E1; margin-top: 2px;">
+                    12 meses de controle total por menos de R$ 0,30 por dia
+                </div>
+                <div style="margin: 18px 0 14px 0; padding: 12px 0; border-top: 1px solid rgba(255,255,255,0.14); border-bottom: 1px solid rgba(255,255,255,0.14);">
+                    <div style="font-size: 0.82rem; color: #94A3B8; text-decoration: line-through;">
+                        De {cfg_p['preco_anual_de']}/ano
+                    </div>
+                    <div style="font-size: 2.15rem; font-weight: 900; color: #FFDE7A; line-height: 1.1;">
+                        {cfg_p['preco_anual_por']}<span style="font-size: 0.9rem; font-weight: 600; color: #E2EEF0;">/ano à vista</span>
+                    </div>
+                    <div style="font-size: 0.80rem; color: #34D399; margin-top: 4px; font-weight: 700;">
+                        ou {cfg_p['parcela_anual']} no cartão
+                    </div>
+                </div>
+                <div style="font-size: 0.84rem; color: #FFFFFF; line-height: 1.65;">
+                    ✅ <b>Tudo do Plano Mensal</b> durante 12 meses<br>
+                    ✅ <b>Simulador Anual de IRPF Integrado</b> (Saúde, Educação, INSS e Dedução Legal vs. Simplificada)<br>
+                    ✅ <b>Consultora IA Manu</b> para análise de carteira<br>
+                    ✅ <b>Comparativo com CDI, Selic e IPCA</b> (Banco Central)<br>
+                    ✅ <b>Gráficos Interativos</b> com edição em 1 clique<br>
+                    ✅ <b>Economia imediata de mais de 65%</b> sobre o mensal
+                </div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+        st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+        st.link_button(f"🔥 Garantir Oferta Anual ({cfg_p['preco_anual_por']})", url_anual, use_container_width=True, type="primary")
+
+    with col_pl3:
+        st.markdown(f"""
+        <div style="background: linear-gradient(160deg, rgba(212, 175, 55, 0.24) 0%, rgba(14, 54, 70, 0.96) 100%); border: 2px solid #D4AF37; border-top: 6px solid #FFDE7A; border-radius: 18px; padding: 22px 20px; min-height: 430px; box-shadow: 0 12px 32px rgba(212, 175, 55, 0.22); display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span style="background: linear-gradient(90deg, #FFDE7A, #D4AF37); color: #041418; font-size: 0.72rem; font-weight: 900; padding: 3px 10px; border-radius: 999px; letter-spacing: 0.5px;">
+                        👑 APP + CONSULTORIA VIP
+                    </span>
+                    <span style="color: #FFDE7A; font-size: 0.75rem; font-weight: 800;">Vagas Limitadas</span>
+                </div>
+                <div style="font-size: 1.25rem; font-weight: 800; color: #FFDE7A; margin-top: 10px;">
+                    👑 App + Mentoria & IRPF
+                </div>
+                <div style="font-size: 0.82rem; color: #E2EEF0; margin-top: 2px;">
+                    Você não precisa fazer sozinho(a): acompanhamento direto com <b>Emanuela Freires</b>
+                </div>
+                <div style="margin: 18px 0 14px 0; padding: 12px 0; border-top: 1px solid rgba(212,175,55,0.28); border-bottom: 1px solid rgba(212,175,55,0.28);">
+                    <div style="font-size: 0.82rem; color: #94A3B8; text-decoration: line-through;">
+                        De {cfg_p['preco_vip_de']}
+                    </div>
+                    <div style="font-size: 2.15rem; font-weight: 900; color: #FFFFFF; line-height: 1.1;">
+                        {cfg_p['preco_vip_por']}<span style="font-size: 0.9rem; font-weight: 600; color: #FFDE7A;">/pacote anual</span>
+                    </div>
+                    <div style="font-size: 0.80rem; color: #FFDE7A; margin-top: 4px; font-weight: 700;">
+                        ou {cfg_p['parcela_vip']} no cartão
+                    </div>
+                </div>
+                <div style="font-size: 0.84rem; color: #FFFFFF; line-height: 1.65;">
+                    👑 <b>1 Ano de Acesso Completo ao EconomyContY</b><br>
+                    👑 <b>Implantação Assistida:</b> apoio para importar seus primeiros extratos e faturas de cartão<br>
+                    👑 <b>Diagnóstico Individual 50/30/20:</b> análise personalizada das suas 3 Caixinhas e metas<br>
+                    👑 <b>Planejamento Tributário de IRPF:</b> revisão das suas despesas dedutíveis para pagar menos imposto ou restituir mais<br>
+                    👑 <b>Suporte Prioritário via WhatsApp</b>
+                </div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+        st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+        st.link_button(f"👑 Quero o Plano VIP + Consultoria ({cfg_p['preco_vip_por']})", url_vip, use_container_width=True, type="primary")
+
+    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
+    c_gar, c_wpp = st.columns([2.2, 1.0], vertical_alignment="center")
+    with c_gar:
+        st.markdown("""
+        <div style="background: rgba(16, 185, 129, 0.10); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 12px; padding: 12px 18px; font-size: 0.85rem; color: #E2EEF0;">
+            🛡️ <b>Garantia Incondicional de 7 Dias + Segurança LGPD:</b> Você pode assinar, testar todas as funcionalidades com seus dados reais e, se não ficar 100% satisfeito(a), solicitar reembolso integral em até 7 dias.
+        </div>
+        """, unsafe_allow_html=True)
+    with c_wpp:
+        st.link_button("💬 Tirar Dúvidas no WhatsApp", url_duvidas, use_container_width=True)
+
 elif "Minha Conta" in menu:
     st.markdown("<h2 class='brand-title' style='margin-bottom: 5px;'>Minha Conta & Segurança</h2>", unsafe_allow_html=True)
     st.markdown("<p style='color: #94A3B8; margin-bottom: 25px;'>Gerencie seus dados de acesso e preferências do aplicativo.</p>", unsafe_allow_html=True)
@@ -1303,6 +1737,278 @@ elif "Minha Conta" in menu:
                         st.success(msg)
                     else:
                         st.error(msg)
+
+    st.markdown("---")
+    st.markdown("#### 👑 Configuração Comercial da Vitrine de Planos (Kiwify / Hotmart / Asaas / WhatsApp)")
+    st.caption("Configure abaixo os preços exibidos na aba **👑 Planos & Consultoria VIP** e cole os links do seu checkout (Kiwify, Hotmart, Asaas ou Mercado Pago). Se deixar o link em branco, o botão do plano abrirá automaticamente uma conversa no seu WhatsApp Comercial já com a mensagem preenchida!")
+
+    import database as _db_cfg_adm
+    cfg_atual_adm = _db_cfg_adm.obter_config_comercial()
+    with st.expander("💳 Editar Preços, WhatsApp e Links de Pagamento dos 3 Planos", expanded=False):
+        with st.form("form_config_comercial_planos"):
+            c_adm1, c_adm2, c_adm3 = st.columns(3)
+            with c_adm1:
+                st.markdown("**📅 1. Plano App Mensal**")
+                in_p_mensal = st.text_input("Preço Mensal:", value=cfg_atual_adm["preco_mensal"])
+                in_l_mensal = st.text_input("Link Checkout Mensal (Kiwify/Hotmart):", value=cfg_atual_adm["link_checkout_mensal"], placeholder="https://pay.kiwify.com.br/...")
+            with c_adm2:
+                st.markdown("**🔥 2. Plano App Anual (Lançamento)**")
+                in_p_anual_de = st.text_input("Preço Original Riscado (De):", value=cfg_atual_adm["preco_anual_de"])
+                in_p_anual_por = st.text_input("Preço Oferta Anual (Por):", value=cfg_atual_adm["preco_anual_por"])
+                in_parc_anual = st.text_input("Texto Parcelamento Anual:", value=cfg_atual_adm["parcela_anual"])
+                in_l_anual = st.text_input("Link Checkout Anual (Kiwify/Hotmart):", value=cfg_atual_adm["link_checkout_anual"], placeholder="https://pay.kiwify.com.br/...")
+            with c_adm3:
+                st.markdown("**👑 3. Plano VIP (App + Consultoria & IRPF)**")
+                in_p_vip_de = st.text_input("Preço Original VIP Riscado (De):", value=cfg_atual_adm["preco_vip_de"])
+                in_p_vip_por = st.text_input("Preço Oferta VIP (Por):", value=cfg_atual_adm["preco_vip_por"])
+                in_parc_vip = st.text_input("Texto Parcelamento VIP:", value=cfg_atual_adm["parcela_vip"])
+                in_l_vip = st.text_input("Link Checkout VIP (Kiwify/Hotmart):", value=cfg_atual_adm["link_checkout_vip"], placeholder="https://pay.kiwify.com.br/...")
+
+            in_wpp_com = st.text_input(
+                "📲 Seu WhatsApp Comercial com DDD (usado no botão de dúvidas e nos planos sem link externo):",
+                value=cfg_atual_adm["whatsapp_comercial"],
+                placeholder="Ex: 5562999999999"
+            )
+            if st.form_submit_button("💾 SALVAR CONFIGURAÇÕES COMERCIAIS & LINKS DE VENDA", use_container_width=True):
+                _db_cfg_adm.salvar_config_comercial({
+                    "preco_mensal": in_p_mensal,
+                    "preco_anual_de": in_p_anual_de,
+                    "preco_anual_por": in_p_anual_por,
+                    "parcela_anual": in_parc_anual,
+                    "preco_vip_de": in_p_vip_de,
+                    "preco_vip_por": in_p_vip_por,
+                    "parcela_vip": in_parc_vip,
+                    "whatsapp_comercial": in_wpp_com,
+                    "link_checkout_mensal": in_l_mensal,
+                    "link_checkout_anual": in_l_anual,
+                    "link_checkout_vip": in_l_vip,
+                })
+                st.success("✅ Preços e links de pagamento atualizados com sucesso na Vitrine de Planos!")
+                st.rerun()
+
+    st.markdown("---")
+    st.markdown("#### 📜 Central de Termos Piloto Assinados, Acessos & Envio Automático por E-mail")
+
+    # Se o usuário logado assinou o termo, exibe o botão da própria cópia em PDF
+    minha_assinatura = obter_assinatura_usuario(user_id)
+    if minha_assinatura:
+        col_ma1, col_ma2 = st.columns([2.2, 1.0], vertical_alignment="center")
+        with col_ma1:
+            st.success(
+                f"✅ **Seu Termo Piloto está assinado eletronicamente!** "
+                f"Protocolo: `{minha_assinatura['protocolo']}` • Assinado em: `{minha_assinatura['assinado_em']}`"
+            )
+        with col_ma2:
+            st.download_button(
+                label="📥 Baixar Meu Termo Assinado (PDF)",
+                data=minha_assinatura["pdf_blob"],
+                file_name=f"Termo_Piloto_EconomyContY_{minha_assinatura['usuario']}_{minha_assinatura['protocolo']}.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+                key="btn_dl_meu_termo_cfg"
+            )
+
+    tab_t_status, tab_t_novo, tab_t_smtp = st.tabs([
+        "📋 Status & PDFs Assinados",
+        "➕ Criar Acesso Participante Piloto",
+        "📧 Configurar E-mail Automático (Receber PDFs)"
+    ])
+
+    with tab_t_status:
+        usuarios_pil = listar_usuarios_cadastrados()
+        assinaturas_all = listar_assinaturas_termo()
+        mapa_assin_uid = {a["user_id"]: a for a in assinaturas_all}
+
+        participantes_piloto = [u for u in usuarios_pil if u["usuario"] not in ("demo", "emanuela")]
+        qtd_ass = sum(1 for u in participantes_piloto if u["termo_piloto_assinado"] == 1 or u["id"] in mapa_assin_uid)
+        qtd_pend_t = len(participantes_piloto) - qtd_ass
+
+        kt1, kt2, kt3 = st.columns(3)
+        kt1.metric("👥 Participantes Piloto Cadastrados", f"{len(participantes_piloto)} / 10")
+        kt2.metric("✅ Termos Assinados", f"{qtd_ass}")
+        kt3.metric("⏳ Aguardando Assinatura", f"{qtd_pend_t}")
+
+        if not participantes_piloto:
+            st.info("Nenhum participante piloto cadastrado ainda.")
+        else:
+            st.caption("Assim que cada participante entra no aplicativo e assina, o **PDF oficial assinado** aparece aqui para download imediato e é enviado automaticamente para o seu e-mail.")
+            cfg_smtp_now = _db_cfg_adm.obter_config_comercial()
+            st_sec_cfg = None
+            try:
+                st_sec_cfg = st.secrets
+            except Exception:
+                st_sec_cfg = None
+            smtp_cfg_now = termo_piloto.obter_credenciais_smtp_termos(cfg_banco=cfg_smtp_now, st_secrets=st_sec_cfg)
+
+            for u_p in participantes_piloto:
+                ass_u = mapa_assin_uid.get(u_p["id"])
+                c_tp1, c_tp2, c_tp3 = st.columns([2.4, 1.0, 1.0], vertical_alignment="center")
+                with c_tp1:
+                    if ass_u:
+                        grav_tag = "🎥 Gravação: SIM" if ass_u["autoriza_gravacao"] else "🎥 Gravação: NÃO"
+                        em_tag = "📧 Enviado ao e-mail" if ass_u["email_enviado"] else "📁 Salvo no painel"
+                        st.markdown(f"""
+                        <div style="background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); border-left: 4px solid #10B981; border-radius: 10px; padding: 10px 14px; margin-bottom: 6px;">
+                            <div style="font-weight: 800; color: #FFFFFF; font-size: 0.94rem;">✅ {ass_u['nome_assinante']} <span style="color:#94A3B8; font-weight:500;">(@{u_p['usuario']})</span></div>
+                            <div style="font-size: 0.78rem; color: #CBD5E1; margin-top: 2px;">
+                                CPF: <b>{ass_u['cpf']}</b> • Assinado em: <b>{ass_u['assinado_em']}</b> • {grav_tag} • {em_tag} • Protocolo: <code>{ass_u['protocolo']}</code>
+                            </div>
+                        </div>
+                        """, unsafe_allow_html=True)
+                    else:
+                        st.markdown(f"""
+                        <div style="background: rgba(245,158,11,0.10); border: 1px solid rgba(245,158,11,0.35); border-left: 4px solid #F59E0B; border-radius: 10px; padding: 10px 14px; margin-bottom: 6px;">
+                            <div style="font-weight: 800; color: #FFFFFF; font-size: 0.94rem;">⏳ {u_p['nome']} <span style="color:#FFDE7A; font-weight:600;">(Usuário: {u_p['usuario']})</span></div>
+                            <div style="font-size: 0.78rem; color: #CBD5E1; margin-top: 2px;">
+                                Aguardando 1º acesso para assinatura eletrônica do Termo Piloto dentro do app.
+                            </div>
+                        </div>
+                        """, unsafe_allow_html=True)
+                with c_tp2:
+                    if ass_u:
+                        st.download_button(
+                            label="📥 Baixar PDF",
+                            data=ass_u["pdf_blob"],
+                            file_name=f"Termo_Piloto_{u_p['usuario']}_{ass_u['protocolo']}.pdf",
+                            mime="application/pdf",
+                            use_container_width=True,
+                            key=f"dl_pdf_adm_{ass_u['id']}"
+                        )
+                    else:
+                        st.caption("Senha inicial: `piloto2026`")
+                with c_tp3:
+                    if ass_u:
+                        if st.button("📧 Enviar p/ E-mail", key=f"btn_reenv_pdf_{ass_u['id']}", use_container_width=True):
+                            ok_re, msg_re = termo_piloto.enviar_termo_assinado_email(
+                                pdf_bytes=ass_u["pdf_blob"],
+                                nome_assinante=ass_u["nome_assinante"],
+                                usuario=ass_u["usuario"],
+                                cpf=ass_u["cpf"],
+                                email_participante=ass_u["email_participante"],
+                                autoriza_gravacao=ass_u["autoriza_gravacao"],
+                                protocolo=ass_u["protocolo"],
+                                hash_sha256=ass_u["hash_sha256"],
+                                assinado_em_str=ass_u["assinado_em"],
+                                smtp_cfg=smtp_cfg_now,
+                            )
+                            atualizar_status_email_termo(ass_u["id"], ok_re, msg_re)
+                            if ok_re:
+                                st.success(msg_re)
+                            else:
+                                st.warning(msg_re)
+                    else:
+                        with st.popover("📲 Convite WhatsApp", use_container_width=True):
+                            st.code(
+                                f"Olá, {u_p['nome'].split()[0]}! 👑\n\n"
+                                f"Para facilitar (sem precisar usar o GOV.BR!), já liberei seu acesso ao Teste Piloto do *EconomyContY* e coloquei o Termo de Participação para você assinar direto dentro do aplicativo em 10 segundos:\n\n"
+                                f"🔗 *Link:* https://economyconty.streamlit.app\n"
+                                f"👤 *Usuário:* `{u_p['usuario']}`\n"
+                                f"🔑 *Senha inicial:* `piloto2026`\n\n"
+                                f"Assim que entrar, vai aparecer o Termo na tela — é só confirmar seu nome e CPF e clicar em *Assinar Eletronicamente* para liberar o app! Qualquer dúvida, me chama aqui. 💛\n"
+                                f"— *Emanuela Freires • EconomyContY*",
+                                language="markdown"
+                            )
+
+    with tab_t_novo:
+        st.caption("Crie rapidamente o acesso de mais participantes do Teste Piloto (até 10 participantes). No 1º login, o Termo de Participação e Uso aparecerá automaticamente para assinatura eletrônica.")
+        with st.form("form_criar_participante_piloto", clear_on_submit=True):
+            cn1, cn2 = st.columns(2)
+            with cn1:
+                pil_nome = st.text_input("Nome Completo do Participante *", placeholder="Ex: Maria Clara Souza")
+                pil_user = st.text_input("Usuário de Login (sem espaços) *", placeholder="Ex: maria.souza")
+            with cn2:
+                pil_email = st.text_input("E-mail do Participante (Opcional)", placeholder="Ex: maria@email.com")
+                pil_senha = st.text_input("Senha Inicial *", value="piloto2026")
+            if st.form_submit_button("➕ CRIAR ACESSO DE TESTE PILOTO", use_container_width=True):
+                if not pil_nome.strip() or not pil_user.strip() or not pil_senha.strip():
+                    st.warning("⚠️ Preencha Nome Completo, Usuário e Senha Inicial.")
+                else:
+                    ok_pil, msg_pil, _ = cadastrar_participante_piloto(pil_user, pil_nome, pil_senha, pil_email)
+                    if ok_pil:
+                        st.success(msg_pil)
+                        st.rerun()
+                    else:
+                        st.error(msg_pil)
+
+    with tab_t_smtp:
+        st.caption("Configure abaixo para receber automaticamente no seu e-mail o **PDF oficial assinado** no exato momento em que cada participante assinar o termo dentro do aplicativo.")
+        cfg_smtp_ed = _db_cfg_adm.obter_config_comercial()
+        with st.form("form_config_smtp_termos"):
+            cs1, cs2 = st.columns(2)
+            with cs1:
+                in_email_dest = st.text_input(
+                    "📥 Seu E-mail que receberá os PDFs Assinados *",
+                    value=cfg_smtp_ed.get("email_destino_termos", "emanuelakassia@hotmail.com"),
+                    placeholder="emanuelakassia@hotmail.com"
+                )
+                in_smtp_rem = st.text_input(
+                    "📤 E-mail Remetente SMTP (Ex: seu Gmail)",
+                    value=cfg_smtp_ed.get("smtp_remetente", ""),
+                    placeholder="seuemail@gmail.com"
+                )
+                in_smtp_pass = st.text_input(
+                    "🔑 Senha de App (16 dígitos do Google / Outlook)",
+                    value=cfg_smtp_ed.get("smtp_senha_app", ""),
+                    type="password",
+                    help="No Gmail: Conta Google -> Segurança -> Verificação em 2 etapas -> Senhas de app (gera uma senha de 16 letras segura só para o app)."
+                )
+            with cs2:
+                in_smtp_srv = st.text_input(
+                    "🌐 Servidor SMTP",
+                    value=cfg_smtp_ed.get("smtp_servidor", "smtp.gmail.com"),
+                    help="Gmail: smtp.gmail.com (porta 587) | Outlook/Hotmail: smtp-mail.outlook.com (porta 587)"
+                )
+                in_smtp_port = st.text_input(
+                    "🔌 Porta SMTP",
+                    value=cfg_smtp_ed.get("smtp_porta", "587")
+                )
+            c_sm_b1, c_sm_b2 = st.columns(2)
+            with c_sm_b1:
+                salvar_smtp_btn = st.form_submit_button("💾 Salvar Configuração de E-mail Automático", use_container_width=True)
+            with c_sm_b2:
+                testar_smtp_btn = st.form_submit_button("🧪 Salvar e Enviar PDF de Teste Agora", use_container_width=True)
+
+            if salvar_smtp_btn or testar_smtp_btn:
+                _db_cfg_adm.salvar_config_comercial({
+                    "email_destino_termos": in_email_dest,
+                    "smtp_remetente": in_smtp_rem,
+                    "smtp_senha_app": in_smtp_pass,
+                    "smtp_servidor": in_smtp_srv,
+                    "smtp_porta": in_smtp_port,
+                })
+                if testar_smtp_btn:
+                    pdf_teste = termo_piloto.gerar_pdf_termo_assinado(
+                        nome_assinante="Teste de Envio Automático — EconomyContY",
+                        usuario="teste.piloto",
+                        cpf="000.000.000-00",
+                        email_participante="",
+                        autoriza_gravacao=True,
+                        base_dir=os.path.dirname(os.path.abspath(__file__)),
+                    )
+                    ok_tst, msg_tst = termo_piloto.enviar_termo_assinado_email(
+                        pdf_bytes=pdf_teste,
+                        nome_assinante="Teste de Envio Automático — EconomyContY",
+                        usuario="teste.piloto",
+                        cpf="000.000.000-00",
+                        email_participante="",
+                        autoriza_gravacao=True,
+                        protocolo="EC-TESTE-OK",
+                        hash_sha256="TESTE-DE-VERIFICACAO-SMTP-ECONOMYCONTY",
+                        assinado_em_str=datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
+                        smtp_cfg={
+                            "email_destino": in_email_dest,
+                            "smtp_email": in_smtp_rem,
+                            "smtp_senha": in_smtp_pass,
+                            "smtp_servidor": in_smtp_srv,
+                            "smtp_porta": int(in_smtp_port or 587),
+                        }
+                    )
+                    if ok_tst:
+                        st.success(msg_tst)
+                    else:
+                        st.error(msg_tst)
+                else:
+                    st.success("✅ Configuração de e-mail automático salva com sucesso!")
 
     st.markdown("---")
     st.markdown("#### 🛡️ Segurança de Dados (LGPD) & Termo de Aceite do Programa de Testes")
