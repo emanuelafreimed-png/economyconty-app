@@ -447,7 +447,7 @@ def solicitar_codigo_recuperacao(identificador: str, smtp_cfg: dict):
         conn.close()
         return False, (
             "Esta conta ainda não possui um e-mail cadastrado. "
-            "Use a opção 'Redefinir com CPF do Termo' ou peça ajuda no WhatsApp da equipe."
+            "Peça o reset rápido da sua senha para a equipe pelo WhatsApp."
         )
 
     smtp_email = str((smtp_cfg or {}).get("smtp_email") or "").strip()
@@ -459,7 +459,7 @@ def solicitar_codigo_recuperacao(identificador: str, smtp_cfg: dict):
         conn.close()
         return False, (
             "O envio automático de e-mail ainda não foi ativado pelo administrador. "
-            "Você pode usar a opção 'Redefinir com CPF do Termo' logo abaixo ou chamar no WhatsApp."
+            "Peça o reset rápido da sua senha para a equipe pelo WhatsApp."
         )
 
     codigo = f"{random.randint(100000, 999999)}"

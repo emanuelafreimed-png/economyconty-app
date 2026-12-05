@@ -609,62 +609,40 @@ if not st.session_state.usuario_logado:
                         st.error("Credenciais inválidas. Verifique seu usuário e senha.")
 
             with st.expander("🔑 Esqueci minha senha (Redefinir acesso)", expanded=False):
-                tab_rec_email, tab_rec_cpf = st.tabs(["📧 Código no E-mail", "🪪 Validar com CPF"])
-
-                with tab_rec_email:
-                    st.caption("Digite seu **usuário ou e-mail** para receber um código de **6 dígitos** (válido por 15 min) e criar uma nova senha.")
-                    rec_ident = st.text_input("Usuário ou E-mail cadastrado:", value=identificador, placeholder="ex: karla.santana ou seu@email.com", key="rec_email_ident")
-                    if st.button("📧 Enviar Código de 6 dígitos", use_container_width=True, key="btn_enviar_cod_rec"):
-                        cfg_rec = obter_config_comercial()
+                st.caption("Informe seu **usuário ou e-mail cadastrado** para receber um código de **6 dígitos** (válido por 15 minutos) e criar uma nova senha.")
+                rec_ident = st.text_input("Usuário ou E-mail cadastrado:", value=identificador, placeholder="ex: seu.usuario ou seu@email.com", key="rec_email_ident")
+                if st.button("📧 Enviar Código de 6 dígitos para meu E-mail", use_container_width=True, key="btn_enviar_cod_rec"):
+                    cfg_rec = obter_config_comercial()
+                    st_sec_r = None
+                    try:
+                        st_sec_r = st.secrets
+                    except Exception:
                         st_sec_r = None
-                        try:
-                            st_sec_r = st.secrets
-                        except Exception:
-                            st_sec_r = None
-                        smtp_rec = termo_piloto.obter_credenciais_smtp_termos(cfg_banco=cfg_rec, st_secrets=st_sec_r)
-                        ok_cod, msg_cod = solicitar_codigo_recuperacao(rec_ident, smtp_rec)
-                        if ok_cod:
-                            st.success(msg_cod)
-                            st.session_state["rec_ident_ativo"] = rec_ident.strip()
-                        else:
-                            st.warning(msg_cod)
+                    smtp_rec = termo_piloto.obter_credenciais_smtp_termos(cfg_banco=cfg_rec, st_secrets=st_sec_r)
+                    ok_cod, msg_cod = solicitar_codigo_recuperacao(rec_ident, smtp_rec)
+                    if ok_cod:
+                        st.success(msg_cod)
+                        st.session_state["rec_ident_ativo"] = rec_ident.strip()
+                    else:
+                        st.warning(msg_cod)
 
-                    st.markdown("<div style='margin: 8px 0; border-top: 1px solid rgba(255,255,255,0.12);'></div>", unsafe_allow_html=True)
-                    rec_cod_in = st.text_input("Código de 6 dígitos recebido no e-mail:", placeholder="Ex: 482913", key="rec_cod_6")
-                    rec_n1, rec_n2 = st.columns(2)
-                    with rec_n1:
-                        rec_nova_s = st.text_input("Nova Senha (mín. 6 dígitos):", type="password", key="rec_nova_s1")
-                    with rec_n2:
-                        rec_conf_s = st.text_input("Confirmar Nova Senha:", type="password", key="rec_nova_s2")
-                    if st.button("🔓 REDEFINIR MINHA SENHA AGORA", type="primary", use_container_width=True, key="btn_confirmar_cod_rec"):
-                        ident_alvo = rec_ident.strip() or st.session_state.get("rec_ident_ativo", "")
-                        if rec_nova_s != rec_conf_s:
-                            st.error("⚠️ A confirmação da senha não confere.")
+                st.markdown("<div style='margin: 8px 0; border-top: 1px solid rgba(255,255,255,0.12);'></div>", unsafe_allow_html=True)
+                rec_cod_in = st.text_input("Código de 6 dígitos recebido no e-mail:", placeholder="Ex: 482913", key="rec_cod_6")
+                rec_n1, rec_n2 = st.columns(2)
+                with rec_n1:
+                    rec_nova_s = st.text_input("Nova Senha (mín. 6 dígitos):", type="password", key="rec_nova_s1")
+                with rec_n2:
+                    rec_conf_s = st.text_input("Confirmar Nova Senha:", type="password", key="rec_nova_s2")
+                if st.button("🔓 REDEFINIR MINHA SENHA AGORA", type="primary", use_container_width=True, key="btn_confirmar_cod_rec"):
+                    ident_alvo = rec_ident.strip() or st.session_state.get("rec_ident_ativo", "")
+                    if rec_nova_s != rec_conf_s:
+                        st.error("⚠️ A confirmação da senha não confere.")
+                    else:
+                        ok_red, msg_red = redefinir_senha_com_codigo(ident_alvo, rec_cod_in, rec_nova_s)
+                        if ok_red:
+                            st.success(msg_red)
                         else:
-                            ok_red, msg_red = redefinir_senha_com_codigo(ident_alvo, rec_cod_in, rec_nova_s)
-                            if ok_red:
-                                st.success(msg_red)
-                            else:
-                                st.error(msg_red)
-
-                with tab_rec_cpf:
-                    st.caption("Se você já assinou o Termo Piloto no app, informe seu **Usuário** e o **CPF cadastrado na assinatura** para criar uma nova senha na hora:")
-                    cpf_rec_ident = st.text_input("Seu Usuário de Login:", value=identificador, placeholder="ex: karla.santana", key="rec_cpf_ident")
-                    cpf_rec_num = st.text_input("Seu CPF (11 dígitos):", placeholder="000.000.000-00", key="rec_cpf_num")
-                    rc1, rc2 = st.columns(2)
-                    with rc1:
-                        cpf_nova_s = st.text_input("Nova Senha (mín. 6 dígitos):", type="password", key="rec_cpf_s1")
-                    with rc2:
-                        cpf_conf_s = st.text_input("Confirmar Nova Senha:", type="password", key="rec_cpf_s2")
-                    if st.button("🔓 VALIDAR CPF E REDEFINIR SENHA", type="primary", use_container_width=True, key="btn_confirmar_cpf_rec"):
-                        if cpf_nova_s != cpf_conf_s:
-                            st.error("⚠️ A confirmação da senha não confere.")
-                        else:
-                            ok_rcpf, msg_rcpf = redefinir_senha_por_cpf_termo(cpf_rec_ident, cpf_rec_num, cpf_nova_s)
-                            if ok_rcpf:
-                                st.success(msg_rcpf)
-                            else:
-                                st.error(msg_rcpf)
+                            st.error(msg_red)
                         
             st.html("""
             <div class="notranslate" translate="no" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; margin-bottom: 12px;">
