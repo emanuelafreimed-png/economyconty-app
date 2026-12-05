@@ -1932,13 +1932,13 @@ elif "Minha Conta" in menu:
             with cs1:
                 in_email_dest = st.text_input(
                     "📥 Seu E-mail que receberá os PDFs Assinados *",
-                    value=cfg_smtp_ed.get("email_destino_termos", "emanuelakassia@hotmail.com"),
-                    placeholder="emanuelakassia@hotmail.com"
+                    value=cfg_smtp_ed.get("email_destino_termos", "emanuela.freimed@gmail.com"),
+                    placeholder="emanuela.freimed@gmail.com"
                 )
                 in_smtp_rem = st.text_input(
                     "📤 E-mail Remetente SMTP (Ex: seu Gmail)",
-                    value=cfg_smtp_ed.get("smtp_remetente", ""),
-                    placeholder="seuemail@gmail.com"
+                    value=cfg_smtp_ed.get("smtp_remetente", "emanuela.freimed@gmail.com"),
+                    placeholder="emanuela.freimed@gmail.com"
                 )
                 in_smtp_pass = st.text_input(
                     "🔑 Senha de App (16 dígitos do Google / Outlook)",

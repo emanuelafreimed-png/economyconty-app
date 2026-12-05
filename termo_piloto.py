@@ -11,7 +11,7 @@ from email.mime.text import MIMEText
 from PIL import Image, ImageDraw, ImageFont
 
 
-EMAIL_DESTINO_PADRAO = "emanuelakassia@hotmail.com"
+EMAIL_DESTINO_PADRAO = "emanuela.freimed@gmail.com"
 
 TITULO_TERMO_PILOTO = "TERMO DE PARTICIPAÇÃO E USO — TESTE PILOTO ECONOMYCONTY"
 
@@ -465,7 +465,7 @@ def enviar_termo_assinado_email(
     """
     email_destino = str(smtp_cfg.get("email_destino") or EMAIL_DESTINO_PADRAO).strip()
     smtp_email = str(smtp_cfg.get("smtp_email") or "").strip()
-    smtp_senha = str(smtp_cfg.get("smtp_senha") or "").strip()
+    smtp_senha = str(smtp_cfg.get("smtp_senha") or "").replace(" ", "").strip()
     smtp_servidor = str(smtp_cfg.get("smtp_servidor") or "smtp.gmail.com").strip()
     smtp_porta = int(smtp_cfg.get("smtp_porta") or 587)
 
