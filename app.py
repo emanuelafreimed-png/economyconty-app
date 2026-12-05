@@ -21,7 +21,9 @@ from auth import (
     gerar_html_email_boas_vindas, gerar_texto_whatsapp_boas_vindas,
     enviar_email_boas_vindas_smtp, obter_dados_usuario, usuario_precisa_assinar_termo,
     cadastrar_participante_piloto, registrar_assinatura_termo,
-    obter_assinatura_usuario, listar_assinaturas_termo, atualizar_status_email_termo
+    obter_assinatura_usuario, listar_assinaturas_termo, atualizar_status_email_termo,
+    solicitar_codigo_recuperacao, redefinir_senha_com_codigo,
+    redefinir_senha_por_cpf_termo, admin_resetar_senha_usuario
 )
 from database import (
     init_db, adicionar_lancamento, excluir_lancamento, 
@@ -605,6 +607,64 @@ if not st.session_state.usuario_logado:
                         st.rerun()
                     else:
                         st.error("Credenciais inválidas. Verifique seu usuário e senha.")
+
+            with st.expander("🔑 Esqueci minha senha (Redefinir acesso)", expanded=False):
+                tab_rec_email, tab_rec_cpf = st.tabs(["📧 Código no E-mail", "🪪 Validar com CPF"])
+
+                with tab_rec_email:
+                    st.caption("Digite seu **usuário ou e-mail** para receber um código de **6 dígitos** (válido por 15 min) e criar uma nova senha.")
+                    rec_ident = st.text_input("Usuário ou E-mail cadastrado:", value=identificador, placeholder="ex: karla.santana ou seu@email.com", key="rec_email_ident")
+                    if st.button("📧 Enviar Código de 6 dígitos", use_container_width=True, key="btn_enviar_cod_rec"):
+                        cfg_rec = obter_config_comercial()
+                        st_sec_r = None
+                        try:
+                            st_sec_r = st.secrets
+                        except Exception:
+                            st_sec_r = None
+                        smtp_rec = termo_piloto.obter_credenciais_smtp_termos(cfg_banco=cfg_rec, st_secrets=st_sec_r)
+                        ok_cod, msg_cod = solicitar_codigo_recuperacao(rec_ident, smtp_rec)
+                        if ok_cod:
+                            st.success(msg_cod)
+                            st.session_state["rec_ident_ativo"] = rec_ident.strip()
+                        else:
+                            st.warning(msg_cod)
+
+                    st.markdown("<div style='margin: 8px 0; border-top: 1px solid rgba(255,255,255,0.12);'></div>", unsafe_allow_html=True)
+                    rec_cod_in = st.text_input("Código de 6 dígitos recebido no e-mail:", placeholder="Ex: 482913", key="rec_cod_6")
+                    rec_n1, rec_n2 = st.columns(2)
+                    with rec_n1:
+                        rec_nova_s = st.text_input("Nova Senha (mín. 6 dígitos):", type="password", key="rec_nova_s1")
+                    with rec_n2:
+                        rec_conf_s = st.text_input("Confirmar Nova Senha:", type="password", key="rec_nova_s2")
+                    if st.button("🔓 REDEFINIR MINHA SENHA AGORA", type="primary", use_container_width=True, key="btn_confirmar_cod_rec"):
+                        ident_alvo = rec_ident.strip() or st.session_state.get("rec_ident_ativo", "")
+                        if rec_nova_s != rec_conf_s:
+                            st.error("⚠️ A confirmação da senha não confere.")
+                        else:
+                            ok_red, msg_red = redefinir_senha_com_codigo(ident_alvo, rec_cod_in, rec_nova_s)
+                            if ok_red:
+                                st.success(msg_red)
+                            else:
+                                st.error(msg_red)
+
+                with tab_rec_cpf:
+                    st.caption("Se você já assinou o Termo Piloto no app, informe seu **Usuário** e o **CPF cadastrado na assinatura** para criar uma nova senha na hora:")
+                    cpf_rec_ident = st.text_input("Seu Usuário de Login:", value=identificador, placeholder="ex: karla.santana", key="rec_cpf_ident")
+                    cpf_rec_num = st.text_input("Seu CPF (11 dígitos):", placeholder="000.000.000-00", key="rec_cpf_num")
+                    rc1, rc2 = st.columns(2)
+                    with rc1:
+                        cpf_nova_s = st.text_input("Nova Senha (mín. 6 dígitos):", type="password", key="rec_cpf_s1")
+                    with rc2:
+                        cpf_conf_s = st.text_input("Confirmar Nova Senha:", type="password", key="rec_cpf_s2")
+                    if st.button("🔓 VALIDAR CPF E REDEFINIR SENHA", type="primary", use_container_width=True, key="btn_confirmar_cpf_rec"):
+                        if cpf_nova_s != cpf_conf_s:
+                            st.error("⚠️ A confirmação da senha não confere.")
+                        else:
+                            ok_rcpf, msg_rcpf = redefinir_senha_por_cpf_termo(cpf_rec_ident, cpf_rec_num, cpf_nova_s)
+                            if ok_rcpf:
+                                st.success(msg_rcpf)
+                            else:
+                                st.error(msg_rcpf)
                         
             st.html("""
             <div class="notranslate" translate="no" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; margin-bottom: 12px;">
@@ -1870,6 +1930,14 @@ elif "Minha Conta" in menu:
                         )
                     else:
                         st.caption("Senha inicial: `piloto2026`")
+                        with st.popover("🔑 Resetar Senha", use_container_width=True):
+                            nova_s_adm = st.text_input("Nova senha:", value="piloto2026", key=f"adm_rst_s_{u_p['id']}")
+                            if st.button("Confirmar Reset", type="primary", use_container_width=True, key=f"btn_adm_rst_{u_p['id']}"):
+                                ok_ar, msg_ar = admin_resetar_senha_usuario(u_p["id"], nova_s_adm)
+                                if ok_ar:
+                                    st.success(msg_ar)
+                                else:
+                                    st.error(msg_ar)
                 with c_tp3:
                     if ass_u:
                         if st.button("📧 Enviar p/ E-mail", key=f"btn_reenv_pdf_{ass_u['id']}", use_container_width=True):

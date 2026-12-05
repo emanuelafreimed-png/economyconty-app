@@ -76,6 +76,17 @@ def init_auth_db():
             email_status TEXT DEFAULT ''
         )
     ''')
+
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS codigos_recuperacao (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            codigo_hash TEXT NOT NULL,
+            expira_em TEXT NOT NULL,
+            usado INTEGER DEFAULT 0,
+            criado_em TEXT NOT NULL
+        )
+    ''')
     
     # Criar um usuário demo padrão caso a tabela esteja vazia
     c.execute("SELECT COUNT(*) FROM usuarios")
@@ -393,6 +404,219 @@ def atualizar_status_email_termo(assinatura_id, email_enviado: bool, email_statu
     )
     conn.commit()
     conn.close()
+
+
+def _mascarar_email(email: str) -> str:
+    if not email or "@" not in email:
+        return ""
+    local, dom = email.split("@", 1)
+    if len(local) <= 2:
+        return f"{local[0]}***@{dom}"
+    return f"{local[:2]}{'*' * min(6, len(local) - 2)}@{dom}"
+
+
+def solicitar_codigo_recuperacao(identificador: str, smtp_cfg: dict):
+    """
+    Gera um código de 6 dígitos válido por 15 minutos e envia para o e-mail cadastrado do usuário.
+    Retorna (ok, mensagem).
+    """
+    import random
+    import smtplib
+    from datetime import timedelta
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+
+    init_auth_db()
+    ident = str(identificador or "").strip().lower()
+    if not ident:
+        return False, "Informe seu nome de usuário ou e-mail cadastrado."
+
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute(
+        "SELECT id, usuario, nome, COALESCE(email, '') FROM usuarios WHERE usuario = ? OR email = ?",
+        (ident, ident),
+    )
+    row = c.fetchone()
+    if not row:
+        conn.close()
+        return False, "Não encontramos nenhuma conta com este usuário ou e-mail."
+
+    uid, usuario, nome, email_usr = row
+    if not email_usr or "@" not in email_usr:
+        conn.close()
+        return False, (
+            "Esta conta ainda não possui um e-mail cadastrado. "
+            "Use a opção 'Redefinir com CPF do Termo' ou peça ajuda no WhatsApp da equipe."
+        )
+
+    smtp_email = str((smtp_cfg or {}).get("smtp_email") or "").strip()
+    smtp_senha = str((smtp_cfg or {}).get("smtp_senha") or "").replace(" ", "").strip()
+    smtp_servidor = str((smtp_cfg or {}).get("smtp_servidor") or "smtp.gmail.com").strip()
+    smtp_porta = int((smtp_cfg or {}).get("smtp_porta") or 587)
+
+    if not smtp_email or not smtp_senha:
+        conn.close()
+        return False, (
+            "O envio automático de e-mail ainda não foi ativado pelo administrador. "
+            "Você pode usar a opção 'Redefinir com CPF do Termo' logo abaixo ou chamar no WhatsApp."
+        )
+
+    codigo = f"{random.randint(100000, 999999)}"
+    codigo_hash = hashlib.sha256(f"{uid}:{codigo}".encode("utf-8")).hexdigest()
+    agora = datetime.now()
+    expira = agora + timedelta(minutes=15)
+
+    # Invalida códigos antigos não usados deste usuário
+    c.execute("UPDATE codigos_recuperacao SET usado = 1 WHERE user_id = ? AND usado = 0", (uid,))
+    c.execute(
+        "INSERT INTO codigos_recuperacao (user_id, codigo_hash, expira_em, usado, criado_em) VALUES (?, ?, ?, 0, ?)",
+        (uid, codigo_hash, expira.strftime("%Y-%m-%d %H:%M:%S"), agora.strftime("%Y-%m-%d %H:%M:%S")),
+    )
+    conn.commit()
+    conn.close()
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = f"🔑 Código de Recuperação de Senha ({codigo}) | EconomyContY"
+        msg["From"] = f"EconomyContY • Segurança <{smtp_email}>"
+        msg["To"] = email_usr
+
+        corpo_html = f"""
+        <div style="font-family: Arial, sans-serif; color: #193035; max-width: 560px; margin: 0 auto; border: 1px solid #DCD7C8; border-radius: 10px; overflow: hidden;">
+            <div style="background: #193035; color: #F9F8F4; padding: 20px 24px; border-bottom: 4px solid #C2A35C;">
+                <div style="font-size: 11px; color: #C2A35C; font-weight: bold; letter-spacing: 1.5px;">ECONOMYCONTY • RECUPERAÇÃO DE ACESSO</div>
+                <div style="font-size: 20px; font-weight: bold; margin-top: 4px;">🔑 Código para Redefinir sua Senha</div>
+            </div>
+            <div style="background: #F9F8F4; padding: 24px; line-height: 1.6; font-size: 14px;">
+                <p>Olá, <b>{nome}</b>!</p>
+                <p>Recebemos uma solicitação para redefinir a senha da sua conta (<b>@{usuario}</b>) no <b>EconomyContY</b>.</p>
+                <div style="text-align: center; margin: 22px 0;">
+                    <div style="display: inline-block; background: #193035; color: #FFDE7A; border: 2px solid #C2A35C; border-radius: 10px; padding: 14px 32px; font-size: 28px; font-weight: 900; letter-spacing: 6px; font-family: Consolas, monospace;">
+                        {codigo}
+                    </div>
+                </div>
+                <p style="font-size: 13px; color: #52676C;">
+                    ⏳ Este código é válido por <b>15 minutos</b> e pode ser usado apenas uma vez.<br>
+                    Se você não solicitou esta alteração, pode ignorar este e-mail com segurança.
+                </p>
+            </div>
+        </div>
+        """
+        msg.attach(MIMEText(f"Seu código de recuperação EconomyContY é: {codigo} (válido por 15 minutos).", "plain", "utf-8"))
+        msg.attach(MIMEText(corpo_html, "html", "utf-8"))
+
+        if smtp_porta == 465:
+            with smtplib.SMTP_SSL(smtp_servidor, smtp_porta, timeout=20) as server:
+                server.login(smtp_email, smtp_senha)
+                server.sendmail(smtp_email, [email_usr], msg.as_string())
+        else:
+            with smtplib.SMTP(smtp_servidor, smtp_porta, timeout=20) as server:
+                server.starttls()
+                server.login(smtp_email, smtp_senha)
+                server.sendmail(smtp_email, [email_usr], msg.as_string())
+
+        return True, f"✅ Código de 6 dígitos enviado para {_mascarar_email(email_usr)}! Verifique sua caixa de entrada (ou spam)."
+    except Exception as e:
+        return False, f"Não foi possível enviar o e-mail agora ({str(e)})."
+
+
+def redefinir_senha_com_codigo(identificador: str, codigo: str, nova_senha: str):
+    """Valida o código de 6 dígitos enviado por e-mail e atualiza a senha do usuário."""
+    init_auth_db()
+    ident = str(identificador or "").strip().lower()
+    cod_limpo = "".join(c for c in str(codigo or "") if c.isdigit())
+    if len(cod_limpo) != 6:
+        return False, "Informe o código numérico de 6 dígitos recebido no e-mail."
+    if len(str(nova_senha or "")) < 6:
+        return False, "A nova senha deve ter pelo menos 6 caracteres."
+
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("SELECT id, usuario FROM usuarios WHERE usuario = ? OR email = ?", (ident, ident))
+    row_u = c.fetchone()
+    if not row_u:
+        conn.close()
+        return False, "Usuário ou e-mail não encontrado."
+
+    uid, usuario = row_u
+    codigo_hash = hashlib.sha256(f"{uid}:{cod_limpo}".encode("utf-8")).hexdigest()
+    c.execute(
+        "SELECT id, expira_em FROM codigos_recuperacao WHERE user_id = ? AND codigo_hash = ? AND usado = 0 ORDER BY id DESC LIMIT 1",
+        (uid, codigo_hash),
+    )
+    row_c = c.fetchone()
+    if not row_c:
+        conn.close()
+        return False, "❌ Código inválido ou já utilizado. Solicite um novo código."
+
+    cod_id, expira_em_str = row_c
+    try:
+        dt_exp = datetime.strptime(expira_em_str, "%Y-%m-%d %H:%M:%S")
+        if datetime.now() > dt_exp:
+            c.execute("UPDATE codigos_recuperacao SET usado = 1 WHERE id = ?", (cod_id,))
+            conn.commit()
+            conn.close()
+            return False, "⏳ Este código expirou (passaram mais de 15 minutos). Solicite um novo código."
+    except Exception:
+        pass
+
+    novo_hash, novo_salt = _gerar_hash(nova_senha)
+    c.execute("UPDATE usuarios SET senha_hash = ?, salt = ? WHERE id = ?", (novo_hash, novo_salt, uid))
+    c.execute("UPDATE codigos_recuperacao SET usado = 1 WHERE id = ?", (cod_id,))
+    conn.commit()
+    conn.close()
+    return True, f"✅ Senha da conta @{usuario} redefinida com sucesso! Você já pode entrar com sua nova senha."
+
+
+def redefinir_senha_por_cpf_termo(identificador: str, cpf_informado: str, nova_senha: str):
+    """Permite redefinir a senha validando Usuário + CPF já registrado na assinatura do Termo Piloto."""
+    init_auth_db()
+    ident = str(identificador or "").strip().lower()
+    cpf_dig = "".join(c for c in str(cpf_informado or "") if c.isdigit())
+    if len(cpf_dig) != 11:
+        return False, "Informe um CPF válido com 11 dígitos."
+    if len(str(nova_senha or "")) < 6:
+        return False, "A nova senha deve ter pelo menos 6 caracteres."
+
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("SELECT id, usuario FROM usuarios WHERE usuario = ? OR email = ?", (ident, ident))
+    row_u = c.fetchone()
+    if not row_u:
+        conn.close()
+        return False, "Usuário ou e-mail não encontrado."
+
+    uid, usuario = row_u
+    c.execute("SELECT cpf FROM assinaturas_termo WHERE user_id = ? ORDER BY id DESC LIMIT 1", (uid,))
+    row_t = c.fetchone()
+    if not row_t or not row_t[0]:
+        conn.close()
+        return False, "Esta conta ainda não possui CPF registrado no Termo Piloto. Use a recuperação por e-mail ou peça ajuda no WhatsApp."
+
+    cpf_salvo_dig = "".join(ch for ch in str(row_t[0]) if ch.isdigit())
+    if cpf_dig != cpf_salvo_dig:
+        conn.close()
+        return False, "❌ O CPF informado não confere com o CPF registrado nesta conta."
+
+    novo_hash, novo_salt = _gerar_hash(nova_senha)
+    c.execute("UPDATE usuarios SET senha_hash = ?, salt = ? WHERE id = ?", (novo_hash, novo_salt, uid))
+    conn.commit()
+    conn.close()
+    return True, f"✅ Identidade confirmada! Nova senha salva para @{usuario}. Já pode fazer login acima!"
+
+
+def admin_resetar_senha_usuario(user_id_alvo: int, nova_senha: str = "piloto2026"):
+    init_auth_db()
+    if len(str(nova_senha or "")) < 6:
+        return False, "A senha deve ter no mínimo 6 caracteres."
+    novo_hash, novo_salt = _gerar_hash(nova_senha)
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("UPDATE usuarios SET senha_hash = ?, salt = ? WHERE id = ?", (novo_hash, novo_salt, int(user_id_alvo)))
+    conn.commit()
+    conn.close()
+    return True, f"✅ Senha redefinida para '{nova_senha}' com sucesso!"
 
 
 def gerar_html_email_boas_vindas(
