@@ -75,8 +75,12 @@ def render_lancamentos(user_id, nome_usuario="", manu_face_b64=""):
         
         # Configuração da Chave Gemini AI
         chave_gemini = st.session_state.get("gemini_api_key", "")
-        if not chave_gemini and hasattr(st, "secrets") and "GEMINI_API_KEY" in st.secrets:
-            chave_gemini = str(st.secrets["GEMINI_API_KEY"]).strip()
+        if not chave_gemini:
+            try:
+                if "GEMINI_API_KEY" in st.secrets:
+                    chave_gemini = str(st.secrets["GEMINI_API_KEY"]).strip()
+            except Exception:
+                pass
         if not chave_gemini:
             import os
             chave_gemini = os.environ.get("GEMINI_API_KEY", "")

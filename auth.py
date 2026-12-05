@@ -90,12 +90,16 @@ def init_auth_db():
     # Garante que as contas administrativas/demo nunca fiquem bloqueadas pelo termo piloto
     c.execute("UPDATE usuarios SET exige_termo_piloto = 0 WHERE usuario IN ('demo', 'emanuela')")
 
-    # Garante a criação das 4 participantes iniciais do Teste Piloto (dos termos anexados)
+    # Garante a criação dos participantes iniciais do Teste Piloto (dos termos anexados)
     participantes_iniciais = [
         ("karla.santana", "Karla Christian Gomes da Silva Santana", "piloto2026"),
         ("edimere.rocha", "Edimere de Sousa Rocha", "piloto2026"),
         ("elivania.oliveira", "Elivânia dos Santos Oliveira", "piloto2026"),
         ("naldy.lopes", "Naldy Lopes", "piloto2026"),
+        ("alcione.costa", "Alcione Gomes Di Silva Costa", "piloto2026"),
+        ("daniela.freires", "Daniela Gomes da Silva Freires do Nascimento", "piloto2026"),
+        ("maria.clara", "Maria Clara Gomes Di Silva Sousa", "piloto2026"),
+        ("nisael.bastos", "Nisael Soares Bastos", "piloto2026"),
     ]
     agora_pil = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     for u_login, u_nome, u_senha in participantes_iniciais:
